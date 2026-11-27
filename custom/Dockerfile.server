@@ -1,0 +1,39 @@
+# netbird-server (management + signal + relay + STUN + embedded IdP) built from this fork.
+#
+# Same build as combined/Dockerfile.multistage, with one difference: the version is passed in
+# explicitly (VERSION = the upstream release this branch is based on, e.g. 0.83.1) instead of
+# being derived from `git describe`, so the binary reports the same version as the official
+# release image.
+#
+#   docker build -f custom/Dockerfile.server --build-arg VERSION=0.83.1 -t netbird-server:0.83.1-1 .
+
+ARG GO_IMAGE=golang:1.26.10-bookworm
+FROM ${GO_IMAGE} AS builder
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y gcc libc6-dev git && rm -rf /var/lib/apt/lists/*
+
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+COPY . .
+
+ARG VERSION
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    test -n "${VERSION}" || { echo "VERSION build-arg is required" >&2; exit 1; }; \
+    CGO_ENABLED=1 GOOS=linux go build \
+    -ldflags="-s -w \
+    -X github.com/netbirdio/netbird/version.version=${VERSION} \
+    -X main.commit=${COMMIT} \
+    -X main.date=${BUILD_DATE} \
+    -X main.builtBy=custom" \
+    -o netbird-server ./combined
+
+FROM ubuntu:24.04
+RUN apt update && apt install -y ca-certificates && rm -fr /var/cache/apt
+ENTRYPOINT [ "/go/bin/netbird-server" ]
+CMD ["--config", "/etc/netbird/config.yaml"]
+COPY --from=builder /app/netbird-server /go/bin/netbird-server
