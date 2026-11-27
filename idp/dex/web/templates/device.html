@@ -1,23 +1,20 @@
 {{ template "header.html" . }}
 
-<div class="nb-card">
-    <h1 class="nb-heading">Device Login</h1>
-    <p class="nb-subheading">Enter the code shown on your device</p>
+<div class="card">
+    <h1>Device login</h1>
+    <p class="sub">Enter the code shown on your device</p>
 
     <form method="post" action="{{ .PostURL }}">
         {{ if .Invalid }}
-        <div class="nb-error">
-            Invalid user code.
-        </div>
+        <div class="error">Invalid user code.</div>
         {{ end }}
 
-        <div class="nb-form-group">
-            <label class="nb-label" for="user_code">Device Code</label>
+        <div class="field">
+            <label for="user_code">Device code</label>
             <input
                 type="text"
                 id="user_code"
                 name="user_code"
-                class="nb-input"
                 placeholder="XXXX-XXXX"
                 {{ if .UserCode }}value="{{ .UserCode }}"{{ end }}
                 required
@@ -25,9 +22,7 @@
             >
         </div>
 
-        <button type="submit" class="nb-btn">
-            Continue
-        </button>
+        <button type="submit" class="primary">Continue</button>
     </form>
 </div>
 

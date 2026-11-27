@@ -1,3 +1,197 @@
-</div>
+</main>
+<script>
+/* ---------- Dot grid ----------
+   Static base = NetBird Control Center's grid (20px gap, 1px dots),
+   plus a drifting noise field that lights up patches, a cursor spotlight,
+   cursor "stirring" that smears the noise and slowly relaxes,
+   and a ripple fired from clicks on the buttons. Dots never leave the grid. */
+(() => {
+  const C = {
+    gap: 20,            // NetBird Control Center uses 20
+    base: 0.9,          // dot radius at rest (px)
+    baseAlpha: 0.13,    // resting brightness – keep low for "very dark"
+    hoverRadius: 150,   // cursor influence (px)
+    hoverAlpha: 0.3,    // spotlight brightness while just hovering
+    hoverGrow: 0.45,    // spotlight dot growth while just hovering
+    pressAlpha: 0.75,   // spotlight brightness while the mouse button is held
+    pressGrow: 1.1,     // spotlight dot growth while the mouse button is held
+    pressEase: 0.12,    // how quickly it brightens / dims on press / release
+    // Click-and-drag strokes the noise (hovering alone does not): dots never move, but the patches are smoothed
+    // along your path – with lag and momentum, like fur – then settle back
+    stirRadius: 170,    // how wide the stroked area is (px)
+    follow: 0.07,       // how slowly the "hand" trails the real cursor (lower = more lag)
+    stir: 0.22,         // how much each stroke pushes the noise
+    flow: 0.94,         // momentum of the noise after a stroke (higher = keeps gliding)
+    stirMax: 260,       // cap on the smear (px)
+    heat: 0.09,         // how much stroking coaxes patches to appear (keep small)
+    heatIn: 0.035,      // how slowly that glow fades in (lower = more delay)
+    relax: 0.99,        // per-frame settle back to normal (higher = lingers longer)
+    // Noise field: soft patches of dots that light up and drift across the grid
+    noise: true,        // false = turn the patches off
+    noiseScale: 0.0014, // size of the patches (smaller = bigger patches)
+    noiseSpeed: 0.03,   // how fast patches drift and morph
+    noiseThreshold: 0.1, // only the brightest part of the noise lights dots (−1…1)
+    noiseAlpha: 0.42,   // brightness added inside a patch
+    noiseGrow: 0.55,    // radius added inside a patch
+    rgb: '235,236,240'
+  };
+
+  /* Compact 2D simplex noise (after Stefan Gustavson, public domain). Returns −1…1. */
+  const simplex = (() => {
+    const g = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+    const p = new Uint8Array(512), perm = [...Array(256).keys()];
+    for (let i = 255; i > 0; i--){ const j = (Math.random()*(i+1))|0; [perm[i],perm[j]] = [perm[j],perm[i]]; }
+    for (let i = 0; i < 512; i++) p[i] = perm[i & 255];
+    const F = 0.5*(Math.sqrt(3)-1), G = (3-Math.sqrt(3))/6;
+    return (x, y) => {
+      const s = (x+y)*F, i = Math.floor(x+s), j = Math.floor(y+s), t = (i+j)*G;
+      const x0 = x-(i-t), y0 = y-(j-t), i1 = x0>y0?1:0, j1 = 1-i1;
+      const x1 = x0-i1+G, y1 = y0-j1+G, x2 = x0-1+2*G, y2 = y0-1+2*G;
+      const ii = i&255, jj = j&255;
+      let n = 0, q;
+      if ((q = 0.5-x0*x0-y0*y0) > 0){ const v = g[p[ii+p[jj]]&7]; n += q*q*q*q*(v[0]*x0+v[1]*y0); }
+      if ((q = 0.5-x1*x1-y1*y1) > 0){ const v = g[p[ii+i1+p[jj+j1]]&7]; n += q*q*q*q*(v[0]*x1+v[1]*y1); }
+      if ((q = 0.5-x2*x2-y2*y2) > 0){ const v = g[p[ii+1+p[jj+1]]&7]; n += q*q*q*q*(v[0]*x2+v[1]*y2); }
+      return 70*n;
+    };
+  })();
+  // Two layers drifting in different directions → patches that move AND change shape
+  const field = (x, y, t) => {
+    const s = C.noiseScale, v = t*C.noiseSpeed;
+    return 0.65*simplex(x*s + v, y*s + v*0.6) + 0.35*simplex(x*s*1.9 - v*1.3, y*s*1.9 + v*0.4 + 40);
+  };
+  const smooth = (e0, e1, x) => { x = Math.min(Math.max((x-e0)/(e1-e0),0),1); return x*x*(3-2*x); };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cv = document.getElementById('dots'), ctx = cv.getContext('2d');
+  let W, H, dpr, cols, rows, mx = -9999, my = -9999, ease = 0, ripples = [], t0 = performance.now(), raf;
+  let last = performance.now();
+  let warpX, warpY, flowX, flowY, heat, heatT;   // per-dot noise disturbance + its momentum
+  let hx = -9999, hy = -9999, phx = -9999, phy = -9999;  // lagging "hand" that does the stroking
+  let press = 0, down = false;
+
+  function resize(){
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight;  // real visible size (iOS toolbars)
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    cols = Math.ceil(W / C.gap) + 1; rows = Math.ceil(H / C.gap) + 1;
+    const n = cols * rows;
+    warpX = new Float32Array(n); warpY = new Float32Array(n); flowX = new Float32Array(n); flowY = new Float32Array(n);
+    heat = new Float32Array(n); heatT = new Float32Array(n);
+    if (reduce) draw(performance.now(), 1, 0, 0);
+  }
+
+  // s = frame-time scale (1 at 60fps); hvx/hvy = movement of the lagging "hand" this frame
+  function draw(now, s, hvx, hvy){
+    const speed = Math.hypot(hvx, hvy), speedK = Math.min(speed / 10, 1);
+    const relax = Math.pow(C.relax, s), flow = Math.pow(C.flow, s), heatIn = 1 - Math.pow(1 - C.heatIn, s);
+    const spotA = C.hoverAlpha + (C.pressAlpha - C.hoverAlpha) * press;
+    const spotR = C.hoverGrow + (C.pressGrow - C.hoverGrow) * press;
+    const t = (now - t0) / 1000;
+    ctx.clearRect(0,0,W,H);
+    const ox = (W % C.gap) / 2, oy = (H % C.gap) / 2;
+    const cx = W/2, cy = H/2, maxD = Math.hypot(cx, cy);
+    for (let i = 0; i < cols; i++){
+      for (let j = 0; j < rows; j++){
+        const x = ox + i*C.gap, y = oy + j*C.gap;
+        // vignette: dots fade toward the edges
+        const vig = 1 - Math.pow(Math.hypot(x-cx, y-cy)/maxD, 1.6) * 0.85;
+        let a = C.baseAlpha * vig, r = C.base;
+        const idx = i * rows + j;
+        if (!reduce){
+          // stroke: the lagging hand nudges the noise's momentum, not its position directly
+          const hd = Math.hypot(x - hx, y - hy);
+          // only while the mouse button is held (press eases 0→1, so it starts softly)
+          if (press > 0.01 && speed > 0.2 && hd < C.stirRadius){
+            const f = Math.pow(1 - hd / C.stirRadius, 2) * press;
+            flowX[idx] += hvx * C.stir * f * s;
+            flowY[idx] += hvy * C.stir * f * s;
+            heatT[idx] = Math.min(heatT[idx] + C.heat * f * speedK * s, 0.5);
+          }
+          // clicks send a soft push outward through the noise
+          for (const rp of ripples){
+            const rx = x - rp.x, ry = y - rp.y, rd = Math.hypot(rx, ry), ring = Math.abs(rd - rp.r);
+            if (ring < 26){
+              const k = (1 - ring/26) * rp.life; a += 0.55*k; r += 0.8*k;
+              if (rd > 0.01){ flowX[idx] += rx/rd * 0.25 * k; flowY[idx] += ry/rd * 0.25 * k; }
+            }
+          }
+          // momentum carries the noise on after the stroke, then it settles back
+          warpX[idx] = (warpX[idx] + flowX[idx] * s) * relax;
+          warpY[idx] = (warpY[idx] + flowY[idx] * s) * relax;
+          flowX[idx] *= flow; flowY[idx] *= flow;
+          const wd = Math.hypot(warpX[idx], warpY[idx]);
+          if (wd > C.stirMax){ warpX[idx] *= C.stirMax/wd; warpY[idx] *= C.stirMax/wd; }
+          // the glow eases in behind the stroke instead of appearing instantly
+          heat[idx] += (heatT[idx] - heat[idx]) * heatIn;
+          heatT[idx] *= relax;
+        }
+        if (C.noise){
+          // sample the noise from "upstream" of the stroke → patches get combed along
+          const n = field(x - warpX[idx], y - warpY[idx], reduce ? 0 : t) + heat[idx];
+          const k = smooth(C.noiseThreshold, 0.85, n) * vig;
+          a += C.noiseAlpha * k; r += C.noiseGrow * k;
+        }
+        // cursor spotlight: dim while hovering, full brightness while pressed
+        const d = Math.hypot(x - mx, y - my);
+        if (d < C.hoverRadius){
+          const k = Math.pow(1 - d / C.hoverRadius, 2) * ease;
+          a += spotA * k; r += spotR * k;
+        }
+        if (a < 0.01) continue;
+        ctx.fillStyle = `rgba(${C.rgb},${Math.min(a,1)})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+      }
+    }
+  }
+
+  function loop(now){
+    const s = Math.min(Math.max((now - last) / 16.667, 0.25), 3); last = now;
+    ease += ((mx > -999 ? 1 : 0) - ease) * 0.08 * s;
+    press += ((down ? 1 : 0) - press) * C.pressEase * s;
+    ripples = ripples.filter(rp => (rp.r += 9 * s, rp.life -= 0.012 * s, rp.life > 0));
+    // the "hand" glides after the real cursor, so strokes arrive softly and a beat late
+    let hvx = 0, hvy = 0;
+    if (mx > -999){
+      if (hx < -999){ hx = mx; hy = my; }
+      const k = 1 - Math.pow(1 - C.follow, s);
+      hx += (mx - hx) * k; hy += (my - hy) * k;
+      if (phx > -999){ hvx = (hx - phx) / s; hvy = (hy - phy) / s; }
+      phx = hx; phy = hy;
+    } else { hx = hy = phx = phy = -9999; }
+    draw(now, s, hvx, hvy);
+    raf = requestAnimationFrame(loop);
+  }
+
+  addEventListener('resize', resize);
+  if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+  // Mouse: hover = dim spotlight, held = bright + strokes the noise.
+  // Touch/pen: there is no hover, so touching = held, and lifting the finger ends everything.
+  addEventListener('pointermove', e => { mx = e.clientX; my = e.clientY; });
+  addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse'){ hx = hy = phx = phy = -9999; }  // new touch: don't glide from the last spot
+    mx = e.clientX; my = e.clientY; down = true;
+  });
+  const release = e => { down = false; if (e && e.pointerType !== 'mouse'){ mx = my = -9999; } };
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  document.addEventListener('pointerleave', () => { mx = my = -9999; down = false; });
+  addEventListener('blur', () => { down = false; });
+  window.ripple = (x, y) => { if (!reduce) ripples.push({x, y, r: 0, life: 1}); };
+  document.addEventListener('visibilitychange', () => {
+    if (reduce) return;
+    if (document.hidden) cancelAnimationFrame(raf); else { last = performance.now(); raf = requestAnimationFrame(loop); }
+  });
+  resize();
+  if (!reduce) raf = requestAnimationFrame(loop);
+})();
+
+/* ---------- Ripple wiring (production) ----------
+   Fire a ripple from the clicked control. Never preventDefault: links and forms must work normally. */
+document.querySelectorAll('.btn, .primary, .back').forEach(el => el.addEventListener('click', () => {
+  const r = el.getBoundingClientRect();
+  if (window.ripple) ripple(r.left + r.width/2, r.top + r.height/2);
+}));
+</script>
 </body>
 </html>

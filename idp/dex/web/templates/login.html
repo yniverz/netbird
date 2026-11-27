@@ -1,19 +1,33 @@
 {{ template "header.html" . }}
 
-<div class="nb-card">
-    <h1 class="nb-heading">Sign in</h1>
-    <p class="nb-subheading">Choose your login method</p>
+<div class="card">
+    <h1>Sign in</h1>
+    <p class="sub">Choose how you want to continue</p>
+
+    {{/* Which groups exist? The divider is only shown between two non-empty groups. */}}
+    {{- $hasLocal := false -}}
+    {{- $hasOther := false -}}
+    {{- range $c := .Connectors -}}
+    {{- $nameLower := lower $c.Name -}}
+    {{- $idLower := lower $c.ID -}}
+    {{- if or (contains "email" $nameLower) (contains "email" $idLower) (contains "local" $nameLower) (contains "local" $idLower) -}}
+        {{- $hasLocal = true -}}
+    {{- else -}}
+        {{- $hasOther = true -}}
+    {{- end -}}
+    {{- end }}
 
     {{/* First pass: render Email/Local connectors at the top */}}
     {{ range $c := .Connectors }}
     {{- $nameLower := lower $c.Name -}}
     {{- $idLower := lower $c.ID -}}
     {{- if or (contains "email" $nameLower) (contains "email" $idLower) (contains "local" $nameLower) (contains "local" $idLower) -}}
-    <a href="{{ $c.URL }}" class="nb-btn-connector">
-        <span class="nb-icon nb-icon-email"></span>
-        <span>Continue with {{ $c.Name }}</span>
-    </a>
+    <a href="{{ $c.URL }}" class="btn"><span class="ic nb-icon-email"></span>Continue with {{ $c.Name }}<span class="arrow">&rarr;</span></a>
     {{- end -}}
+    {{ end }}
+
+    {{ if and $hasLocal $hasOther }}
+    <div class="divider">or</div>
     {{ end }}
 
     {{/* Second pass: render all other connectors */}}
@@ -21,7 +35,6 @@
     {{- $nameLower := lower $c.Name -}}
     {{- $idLower := lower $c.ID -}}
     {{- if not (or (contains "email" $nameLower) (contains "email" $idLower) (contains "local" $nameLower) (contains "local" $idLower)) -}}
-    <a href="{{ $c.URL }}" class="nb-btn-connector">
         {{- $iconClass := "nb-icon-default" -}}
         {{- if or (contains "google" $nameLower) (contains "google" $idLower) -}}
             {{- $iconClass = "nb-icon-google" -}}
@@ -45,12 +58,12 @@
             {{- $iconClass = "nb-icon-authentik" -}}
         {{- else if or (contains "keycloak" $nameLower) (contains "keycloak" $idLower) -}}
             {{- $iconClass = "nb-icon-keycloak" -}}
-        {{- end -}}
-        <span class="nb-icon {{ $iconClass }}"></span>
-        <span>Continue with {{ $c.Name }}</span>
-    </a>
+        {{- end }}
+    <a href="{{ $c.URL }}" class="btn"><span class="ic {{ $iconClass }}"></span>Continue with {{ $c.Name }}<span class="arrow">&rarr;</span></a>
     {{- end -}}
     {{ end }}
+
+    <div class="status"><i></i>SECURE PEER CONNECTION</div>
 </div>
 
 {{ template "footer.html" . }}

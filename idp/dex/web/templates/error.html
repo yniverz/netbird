@@ -1,16 +1,14 @@
 {{ template "header.html" . }}
 
-<div class="nb-card">
-    <div style="text-align:center;margin-bottom:24px">
-        <svg height="48" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="50" cy="50" fill="none" r="45" stroke="#f87171" stroke-width="3"/>
-            <path d="M30 30 L70 70 M30 70 L70 30" fill="none" stroke="#f87171" stroke-width="3"/>
+<div class="card">
+    <div class="state-icon">
+        <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="20" cy="20" r="18"/>
+            <path d="M14 14l12 12M26 14L14 26"/>
         </svg>
     </div>
-    <h1 class="nb-heading">{{ .ErrType }}</h1>
-    <div class="nb-error">
-        {{ .ErrMsg }}
-    </div>
+    <h1>{{ .ErrType }}</h1>
+    <div class="error" style="margin:16px 0 0">{{ .ErrMsg }}</div>
 </div>
 
 {{ template "footer.html" . }}
