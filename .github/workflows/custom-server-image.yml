@@ -1,0 +1,132 @@
+name: Custom server image
+
+# Builds the netbird-server image of this fork and pushes it to ghcr.io.
+#
+# Trigger: push a tag `custom-<upstream version>-<n>`, e.g. `custom-0.83.1-1`.
+# The tagged commit must be based on the upstream release tag v<upstream version>.
+# Result: ghcr.io/<owner>/netbird-server:<upstream version>-<n> (immutable) and
+#         ghcr.io/<owner>/netbird-server:<upstream version>     (latest build for that version).
+#
+# Tags never start with "v" and the branch is not main/release-*, so none of the
+# upstream workflows in this repository are triggered by it.
+
+on:
+  push:
+    tags:
+      - "custom-*"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: custom-server-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository != 'netbirdio/netbird'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Parse tag
+        id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF_NAME" =~ ^custom-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]; then
+            echo "tag must look like custom-<x.y.z>-<n>, got: $REF_NAME" >&2
+            exit 1
+          fi
+          {
+            echo "version=${BASH_REMATCH[1]}"
+            echo "build=${BASH_REMATCH[2]}"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netbird-server"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify the upstream base
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags https://github.com/netbirdio/netbird.git \
+            "+refs/tags/v${VERSION}:refs/upstream-base/v${VERSION}"
+          base="refs/upstream-base/v${VERSION}"
+          if ! git merge-base --is-ancestor "$base" HEAD; then
+            echo "HEAD is not based on upstream v${VERSION}" >&2
+            exit 1
+          fi
+          {
+            echo "### Changes on top of upstream v${VERSION}"
+            echo
+            echo '```'
+            git log --oneline "${base}..HEAD"
+            echo
+            git diff --stat "${base}" HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD: ${{ steps.tag.outputs.build }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          set -euo pipefail
+          go_image="$(awk '/^FROM golang:/ {print $2; exit}' combined/Dockerfile.multistage)"
+          [[ -n "$go_image" ]] || { echo "no Go image found in combined/Dockerfile.multistage" >&2; exit 1; }
+          echo "Go image: $go_image"
+          docker build \
+            -f custom/Dockerfile.server \
+            --build-arg "GO_IMAGE=${go_image}" \
+            --build-arg "VERSION=${VERSION}" \
+            --build-arg "COMMIT=${GITHUB_SHA::9}" \
+            --build-arg "BUILD_DATE=$(git log -1 --format=%cI)" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${VERSION}-${BUILD}" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --label "org.opencontainers.image.description=NetBird server ${VERSION}, modified (see custom/README.md in the source repository)" \
+            -t "${IMAGE}:${VERSION}-${BUILD}" \
+            -t "${IMAGE}:${VERSION}" \
+            .
+
+      - name: Smoke test
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD: ${{ steps.tag.outputs.build }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker run --rm "${IMAGE}:${VERSION}-${BUILD}" --help >/dev/null
+
+      - name: Push
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD: ${{ steps.tag.outputs.build }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "${IMAGE}:${VERSION}-${BUILD}" >/dev/null 2>&1; then
+            echo "${IMAGE}:${VERSION}-${BUILD} already exists - use a new build number" >&2
+            exit 1
+          fi
+          docker push "${IMAGE}:${VERSION}-${BUILD}"
+          docker push "${IMAGE}:${VERSION}"
+          digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}:${VERSION}-${BUILD}" | grep -m1 -o 'sha256:[0-9a-f]\{64\}')"
+          {
+            echo "### Image"
+            echo
+            echo '```'
+            echo "${IMAGE}:${VERSION}-${BUILD}@${digest}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
