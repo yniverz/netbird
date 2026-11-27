@@ -1,13 +1,11 @@
 {{ template "header.html" . }}
 
-<div class="nb-card">
-    <h1 class="nb-heading">Logged Out</h1>
-    <p class="nb-subheading">You have been successfully logged out.</p>
+<div class="card">
+    <h1>Logged out</h1>
+    <p class="sub">You have been successfully logged out.</p>
 
     {{ if .BackURL }}
-    <div class="nb-back-link">
-        <a href="{{ .BackURL }}" class="nb-link">&larr; Back to Application</a>
-    </div>
+    <a href="{{ .BackURL }}" class="back">&larr; Back to application</a>
     {{ end }}
 </div>
 
