@@ -12,7 +12,7 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | Path | Change |
 |---|---|
 | `idp/dex/web/themes/light/` | `favicon.ico` / `favicon.png` replaced by a neutral dot-grid icon |
-| `idp/dex/web/templates/` | Look of the embedded identity provider's pages (login, password, MFA, device flow, approval, error, logout): new stylesheet in `header.html`, animated dot-grid background script in `footer.html`, restyled markup in the page templates, fixed tab title "Sign in". Forms, field names and template logic are unchanged |
+| `idp/dex/web/templates/` | Look of the embedded identity provider's pages (login, password, MFA, device flow, approval, error, logout): new stylesheet in `header.html`, animated dot-grid background script in `footer.html`, restyled markup in the page templates, fixed tab title "Sign in", 16px form fields on touch screens (no iOS zoom on focus). Forms, field names and template logic are unchanged |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
@@ -59,12 +59,12 @@ The binary reports the plain upstream version. The image is a drop-in replacemen
 
 ```bash
 git fetch upstream --tags
-git rebase --onto v0.84.0 v0.83.1 custom     # old base -> new base
+git rebase --onto v0.84.1 v0.84.0 custom     # old base -> new base
 go test ./idp/dex/                            # templates still load
 go run ./custom/preview                       # look at the pages
-git tag custom-0.84.0-1
+git tag custom-0.84.1-1
 git push --force-with-lease origin custom
-git push origin custom-0.84.0-1
+git push origin custom-0.84.1-1
 ```
 
 Do not push upstream `v*` tags or `main` / `release-*` branches to the fork: the upstream
