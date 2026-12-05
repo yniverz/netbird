@@ -73,6 +73,9 @@
   .primary:disabled{opacity:.6;cursor:not-allowed}
   a.primary{display:block;text-align:center;text-decoration:none}
   input:focus-visible{border-color:rgba(255,255,255,.28)}
+  /* iOS Safari zooms into a focused field whose font is below 16px and stays zoomed in;
+     16px on touch screens prevents that. No maximum-scale in the viewport: it would block pinch zoom. */
+  @media (pointer:coarse){input,select,textarea{font-size:16px}}
   .divider:empty{gap:0}
   .card>.sub:last-child{margin-bottom:0}
   .qr{text-align:center;margin:0 0 20px}
