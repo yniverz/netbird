@@ -1,25 +1,16 @@
 package peers
 
-// [custom] Fixed overlay addresses for embedded reverse-proxy peers.
+// [custom] Address pools for embedded reverse-proxy peers (configuration and
+// reservation: package proxypool).
 //
-// Every proxy start generates a new WireGuard key and therefore registers a new
-// ephemeral peer with a random overlay address. NB_PROXY_PEER_IPS pins the
-// address(es) per proxy cluster so services can trust the proxy by its mesh IP:
-//
-//	NB_PROXY_PEER_IPS=proxy.example.com=100.64.0.3,proxy.example.com=fd00:1234::3
-//
-// Entries are comma separated "<cluster>=<address>", at most one IPv4 and one
-// IPv6 address per cluster. The cluster is the proxy's NB_PROXY_DOMAIN.
-//
-// After CreateProxyPeer has registered a peer it is moved to the pinned address
-// through the regular peer IP update path (validation, activity event, network
-// map update). An earlier embedded proxy peer of the same cluster that still
-// holds the address is deleted first; any other holder is left alone and the
-// new peer keeps its random address. Failures are logged and never fail the
-// proxy registration, so the proxy works without the pin, as upstream.
-//
-// Only meant for clusters with a single proxy instance: two instances of one
-// cluster would take the address from each other on every start.
+// After CreateProxyPeer has registered a proxy peer with a random address, it
+// is moved into its cluster's pool through the regular peer IP update path
+// (validation, activity event, network map update). It takes the lowest pool
+// address that no peer holds. When every address is held, the proxy peer of
+// the same cluster that has been disconnected longest is deleted and its
+// address reused; connected proxy peers and any other peer are never touched.
+// Failures are logged and never fail the proxy registration: the proxy then
+// keeps its random address, as upstream.
 
 import (
 	"context"
@@ -27,165 +18,147 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
-	"strings"
-	"sync"
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/netbirdio/netbird/management/internals/modules/peers/proxypool"
 	"github.com/netbirdio/netbird/management/server/activity"
 	"github.com/netbirdio/netbird/management/server/peer"
 	"github.com/netbirdio/netbird/management/server/store"
+	"github.com/netbirdio/netbird/management/server/types"
 	"github.com/netbirdio/netbird/shared/management/status"
 )
 
-const envProxyPeerIPs = "NB_PROXY_PEER_IPS"
+// pinAttempts bounds retries when another proxy takes the chosen address first.
+const pinAttempts = 3
 
-// proxyPeerPin holds the pinned addresses of one cluster; zero values are unset.
-type proxyPeerPin struct {
-	v4 netip.Addr
-	v6 netip.Addr
-}
-
-var loadProxyPeerPins = sync.OnceValues(func() (map[string]proxyPeerPin, error) {
-	pins, err := parseProxyPeerPins(os.Getenv(envProxyPeerIPs))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", envProxyPeerIPs, err)
-	}
-	for cluster, pin := range pins {
-		log.Infof("embedded proxy peers of cluster %s get the fixed address(es) %s", cluster, pin)
-	}
-	return pins, nil
-})
-
-func (p proxyPeerPin) String() string {
-	var parts []string
-	for _, a := range []netip.Addr{p.v4, p.v6} {
-		if a.IsValid() {
-			parts = append(parts, a.String())
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
-func parseProxyPeerPins(value string) (map[string]proxyPeerPin, error) {
-	pins := make(map[string]proxyPeerPin)
-	for _, entry := range strings.Split(value, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		cluster, addrText, ok := strings.Cut(entry, "=")
-		cluster, addrText = strings.TrimSpace(cluster), strings.TrimSpace(addrText)
-		if !ok || cluster == "" || addrText == "" {
-			return nil, fmt.Errorf("entry %q: want <cluster>=<address>", entry)
-		}
-		addr, err := netip.ParseAddr(addrText)
-		if err != nil {
-			return nil, fmt.Errorf("entry %q: %w", entry, err)
-		}
-		addr = addr.Unmap()
-		if addr.Zone() != "" {
-			return nil, fmt.Errorf("entry %q: address must not have a zone", entry)
-		}
-
-		pin := pins[cluster]
-		slot := &pin.v6
-		if addr.Is4() {
-			slot = &pin.v4
-		}
-		if slot.IsValid() {
-			return nil, fmt.Errorf("cluster %s: more than one %s address", cluster, addrFamily(addr))
-		}
-		*slot = addr
-		pins[cluster] = pin
-	}
-	return pins, nil
-}
-
-func addrFamily(a netip.Addr) string {
-	if a.Is4() {
-		return "IPv4"
-	}
-	return "IPv6"
-}
-
-// applyProxyPeerPins moves the embedded proxy peer with peerKey to the
-// addresses pinned for its cluster, if any. Errors are only logged.
+// applyProxyPeerPins moves the embedded proxy peer with peerKey into the pools
+// of its cluster, if any. Errors are only logged.
 func (m *managerImpl) applyProxyPeerPins(ctx context.Context, accountID, peerKey, cluster string) {
-	pins, err := loadProxyPeerPins()
-	if err != nil {
-		log.WithContext(ctx).Errorf("ignoring fixed proxy peer addresses: %v", err)
-		return
-	}
-	pin, ok := pins[cluster]
+	pool, ok := proxypool.Current().For(cluster)
 	if !ok {
 		return
 	}
-	if err := m.pinProxyPeer(ctx, accountID, peerKey, cluster, pin); err != nil {
-		log.WithContext(ctx).Errorf("embedded proxy peer of cluster %s keeps its random address: %v", cluster, err)
+	if err := m.pinProxyPeer(ctx, accountID, peerKey, pool); err != nil {
+		log.WithContext(ctx).Errorf("embedded proxy peer of cluster %s keeps a random address: %v", cluster, err)
 	}
 }
 
-func (m *managerImpl) pinProxyPeer(ctx context.Context, accountID, peerKey, cluster string, pin proxyPeerPin) error {
+func (m *managerImpl) pinProxyPeer(ctx context.Context, accountID, peerKey string, pool proxypool.Pool) error {
 	peerID, err := m.store.GetPeerIDByKey(ctx, store.LockingStrengthNone, peerKey)
 	if err != nil {
 		return fmt.Errorf("look up proxy peer: %w", err)
 	}
-	p, err := m.store.GetPeerByID(ctx, store.LockingStrengthNone, accountID, peerID)
-	if err != nil {
-		return fmt.Errorf("get proxy peer %s: %w", peerID, err)
-	}
-	if !p.ProxyMeta.Embedded || p.ProxyMeta.Cluster != cluster {
-		return fmt.Errorf("peer %s is not an embedded proxy peer of cluster %s", p.ID, cluster)
-	}
 
 	var errs []error
-	if pin.v4.IsValid() && p.IP != pin.v4 {
-		if err := m.takeProxyPeerAddr(ctx, accountID, p, pin.v4); err != nil {
-			errs = append(errs, err)
-		} else if err := m.accountManager.UpdatePeerIP(ctx, accountID, activity.SystemInitiator, p.ID, pin.v4); err != nil {
-			errs = append(errs, fmt.Errorf("set %s: %w", pin.v4, err))
-		} else {
-			log.WithContext(ctx).Infof("embedded proxy peer %s of cluster %s moved from %s to %s", p.ID, cluster, p.IP, pin.v4)
+	for _, v6 := range []bool{false, true} {
+		prefix := pool.Prefix(v6)
+		if !prefix.IsValid() {
+			continue
 		}
-	}
-	if pin.v6.IsValid() && p.IPv6 != pin.v6 {
-		switch {
-		case !p.IPv6.IsValid():
-			errs = append(errs, fmt.Errorf("pinned %s, but the peer has no IPv6 address (IPv6 not enabled for the account)", pin.v6))
-		default:
-			if err := m.takeProxyPeerAddr(ctx, accountID, p, pin.v6); err != nil {
-				errs = append(errs, err)
-			} else if err := m.accountManager.UpdatePeerIPv6(ctx, accountID, activity.SystemInitiator, p.ID, pin.v6); err != nil {
-				errs = append(errs, fmt.Errorf("set %s: %w", pin.v6, err))
-			} else {
-				log.WithContext(ctx).Infof("embedded proxy peer %s of cluster %s moved from %s to %s", p.ID, cluster, p.IPv6, pin.v6)
-			}
+		if err := m.pinProxyPeerFamily(ctx, accountID, peerID, pool.Cluster, prefix, v6); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// takeProxyPeerAddr frees addr for self by deleting an earlier embedded proxy
-// peer of the same cluster that still holds it. Any other holder is an error.
-func (m *managerImpl) takeProxyPeerAddr(ctx context.Context, accountID string, self *peer.Peer, addr netip.Addr) error {
-	holder, err := m.store.GetPeerByIP(ctx, store.LockingStrengthNone, accountID, net.IP(addr.AsSlice()))
-	if err != nil {
-		if s, ok := status.FromError(err); ok && s.Type() == status.NotFound {
+func (m *managerImpl) pinProxyPeerFamily(ctx context.Context, accountID, peerID, cluster string, prefix netip.Prefix, v6 bool) error {
+	var lastErr error
+	for attempt := 0; attempt < pinAttempts; attempt++ {
+		p, err := m.store.GetPeerByID(ctx, store.LockingStrengthNone, accountID, peerID)
+		if err != nil {
+			return fmt.Errorf("get proxy peer %s: %w", peerID, err)
+		}
+		if !p.ProxyMeta.Embedded || p.ProxyMeta.Cluster != cluster {
+			return fmt.Errorf("peer %s is not an embedded proxy peer of cluster %s", p.ID, cluster)
+		}
+		current := p.IP
+		if v6 {
+			current = p.IPv6
+			if !current.IsValid() {
+				return fmt.Errorf("pool %s configured, but the peer has no IPv6 address (IPv6 not enabled for the account)", prefix)
+			}
+		}
+		if prefix.Contains(current) {
 			return nil
 		}
-		return fmt.Errorf("look up holder of %s: %w", addr, err)
+
+		addr, err := m.chooseProxyPoolAddr(ctx, accountID, p, prefix, v6)
+		if err != nil {
+			return err
+		}
+		if v6 {
+			err = m.accountManager.UpdatePeerIPv6(ctx, accountID, activity.SystemInitiator, p.ID, addr)
+		} else {
+			err = m.accountManager.UpdatePeerIP(ctx, accountID, activity.SystemInitiator, p.ID, addr)
+		}
+		if err == nil {
+			log.WithContext(ctx).Infof("embedded proxy peer %s of cluster %s moved from %s to %s (pool %s)", p.ID, cluster, current, addr, prefix)
+			return nil
+		}
+		// Most likely another proxy registered at the same moment and took addr.
+		lastErr = fmt.Errorf("set %s: %w", addr, err)
 	}
-	if holder.ID == self.ID {
-		return nil
+	return lastErr
+}
+
+// chooseProxyPoolAddr returns the lowest free address of prefix. When none is
+// free it deletes the longest-disconnected proxy peer of the same cluster in
+// the pool and returns its address.
+func (m *managerImpl) chooseProxyPoolAddr(ctx context.Context, accountID string, self *peer.Peer, prefix netip.Prefix, v6 bool) (netip.Addr, error) {
+	var accountPrefix netip.Prefix
+	if !v6 {
+		network, err := m.store.GetAccountNetwork(ctx, store.LockingStrengthNone, accountID)
+		if err != nil {
+			return netip.Addr{}, fmt.Errorf("get account network: %w", err)
+		}
+		accountPrefix, err = netip.ParsePrefix(network.Net.String())
+		if err != nil {
+			return netip.Addr{}, fmt.Errorf("parse account network: %w", err)
+		}
+		if !accountPrefix.Masked().Contains(prefix.Addr()) || accountPrefix.Bits() > prefix.Bits() {
+			return netip.Addr{}, fmt.Errorf("pool %s is outside the account network %s", prefix, accountPrefix.Masked())
+		}
 	}
-	if !holder.ProxyMeta.Embedded || holder.ProxyMeta.Cluster != self.ProxyMeta.Cluster {
-		return fmt.Errorf("%s is used by peer %s (%s), not by an earlier proxy peer of cluster %s", addr, holder.ID, holder.Name, self.ProxyMeta.Cluster)
+
+	var stale *peer.Peer
+	var connected, foreign int
+	for _, addr := range proxypool.Addrs(prefix) {
+		if !v6 && types.IsReservedPeerIP(accountPrefix, addr) {
+			continue
+		}
+		holder, err := m.store.GetPeerByIP(ctx, store.LockingStrengthNone, accountID, net.IP(addr.AsSlice()))
+		if err != nil {
+			if s, ok := status.FromError(err); ok && s.Type() == status.NotFound {
+				return addr, nil
+			}
+			return netip.Addr{}, fmt.Errorf("look up holder of %s: %w", addr, err)
+		}
+		switch {
+		case holder.ID == self.ID:
+			return addr, nil
+		case !holder.ProxyMeta.Embedded || holder.ProxyMeta.Cluster != self.ProxyMeta.Cluster:
+			foreign++
+			log.WithContext(ctx).Warnf("address %s of the proxy pool %s (cluster %s) is used by peer %s (%s); give that peer another address",
+				addr, prefix, self.ProxyMeta.Cluster, holder.ID, holder.Name)
+		case holder.Status != nil && holder.Status.Connected:
+			connected++
+		case stale == nil || holder.Status == nil || stale.Status == nil || holder.Status.LastSeen.Before(stale.Status.LastSeen):
+			stale = holder
+		}
 	}
-	log.WithContext(ctx).Infof("deleting earlier embedded proxy peer %s of cluster %s to free %s", holder.ID, self.ProxyMeta.Cluster, addr)
-	if err := m.DeletePeers(ctx, accountID, []string{holder.ID}, activity.SystemInitiator, false); err != nil {
-		return fmt.Errorf("delete earlier proxy peer %s: %w", holder.ID, err)
+
+	if stale == nil {
+		return netip.Addr{}, fmt.Errorf("pool %s is full (%d connected proxy peers, %d other peers)", prefix, connected, foreign)
 	}
-	return nil
+	addr := stale.IP
+	if v6 {
+		addr = stale.IPv6
+	}
+	log.WithContext(ctx).Infof("pool %s is full; deleting disconnected proxy peer %s of cluster %s to reuse %s", prefix, stale.ID, self.ProxyMeta.Cluster, addr)
+	if err := m.DeletePeers(ctx, accountID, []string{stale.ID}, activity.SystemInitiator, false); err != nil {
+		return netip.Addr{}, fmt.Errorf("delete disconnected proxy peer %s: %w", stale.ID, err)
+	}
+	return addr, nil
 }
