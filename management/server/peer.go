@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	nbdns "github.com/netbirdio/netbird/dns"
+	"github.com/netbirdio/netbird/management/internals/modules/peers/proxypool"
 	"github.com/netbirdio/netbird/management/server/idp"
 	routerTypes "github.com/netbirdio/netbird/management/server/networks/routers/types"
 	"github.com/netbirdio/netbird/management/server/permissions/modules"
@@ -887,6 +888,7 @@ func (am *DefaultAccountManager) AddPeer(ctx context.Context, accountID, setupKe
 		if err != nil {
 			return nil, nil, nil, false, fmt.Errorf("failed to get free IP: %w", err)
 		}
+		freeIP = proxypool.Avoid(freeIP, func() (netip.Addr, error) { return types.AllocateRandomPeerIP(netPrefix) }) // [custom] proxy peer pools
 
 		freeLabel := hostLabel
 		if !rejectLabelCollision && (ephemeral || labelTaken) {
@@ -920,6 +922,7 @@ func (am *DefaultAccountManager) AddPeer(ctx context.Context, accountID, setupKe
 				if err != nil {
 					return nil, nil, nil, false, fmt.Errorf("allocate peer IPv6: %w", err)
 				}
+				freeIPv6 = proxypool.Avoid(freeIPv6, func() (netip.Addr, error) { return types.AllocateRandomPeerIPv6(v6Prefix) }) // [custom] proxy peer pools
 				newPeer.IPv6 = freeIPv6
 			}
 		}

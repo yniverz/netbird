@@ -13,9 +13,11 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 |---|---|
 | `idp/dex/web/themes/light/` | `favicon.ico` / `favicon.png` replaced by a neutral dot-grid icon |
 | `idp/dex/web/templates/` | Look of the embedded identity provider's pages (login, password, MFA, device flow, approval, error, logout): new stylesheet in `header.html`, animated dot-grid background script in `footer.html`, restyled markup in the page templates, fixed tab title "Sign in", 16px form fields on touch screens (no iOS zoom on focus). Forms, field names and template logic are unchanged |
-| `management/internals/modules/peers/proxy_peer_ip.go` | Optional fixed overlay address for embedded reverse-proxy peers, see below (new file) |
-| `management/internals/modules/peers/manager.go` | Two hook lines in `CreateProxyPeer` calling the above, marked `[custom]` |
-| `management/internals/modules/peers/proxy_peer_ip_test.go`, `management/server/proxy_peer_ip_test.go` | Tests for it (new files) |
+| `management/internals/modules/peers/proxypool/` | Address pools reserved for reverse-proxy peers: configuration, reservation checks (new package) |
+| `management/internals/modules/peers/proxy_peer_ip.go` | Moves a new proxy peer into its cluster's pool (new file) |
+| `management/server/proxy_pool.go` | Pool check for manual IP changes (new file) |
+| `management/internals/modules/peers/manager.go`, `management/server/peer.go`, `management/server/account.go` | Hook lines marked `[custom] ... proxy peer` (2 + 2 + 4) and the `proxypool` import, see "Rebase notes" |
+| `…/proxypool/proxypool_test.go`, `…/peers/proxy_peer_ip_test.go`, `management/server/proxy_peer_ip_test.go` | Tests (new files) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
@@ -23,32 +25,42 @@ No API or protocol is changed. The only behaviour change is opt-in: without
 `NB_PROXY_PEER_IPS` the server behaves exactly like upstream. `git diff v<upstream version> custom`
 shows everything.
 
-## Fixed proxy peer address
+## Reverse-proxy peer address pools
 
 Every reverse-proxy start registers a new ephemeral peer with a random overlay address, so
-services cannot trust the proxy by its mesh IP. Set on the **netbird-server** (management)
-container, not the proxy:
+services cannot trust the proxy by its mesh IP. With `NB_PROXY_PEER_IPS` on the
+**netbird-server** (management) container, not the proxy, every proxy cluster gets its own
+address pool; services trust the pool of the cluster that serves them:
 
 ```
-NB_PROXY_PEER_IPS=<cluster>=<IPv4>[,<cluster>=<IPv6>][,<other cluster>=...]
+NB_PROXY_PEER_IPS=<cluster>=<IPv4 prefix>[,<cluster>=<IPv6 prefix>][,<other cluster>=...]
 ```
 
-`<cluster>` is the proxy's `NB_PROXY_DOMAIN`. At most one IPv4 and one IPv6 address per
-cluster, inside the account's network ranges and not reserved (network address, broadcast,
-the address before it).
+- `<cluster>` is the proxy's `NB_PROXY_DOMAIN`. One IPv4 and one IPv6 pool per cluster; a
+  single address is a pool of one (`cluster=100.64.0.3`).
+- Pools are network addresses (`100.64.0.4/30`, not `100.64.0.5/30`), at most /24 (IPv4) or
+  /120 (IPv6), inside the account's network ranges, and never overlap.
+- An invalid value stops the server at startup (a typo must not silently drop the reservation).
 
-When a proxy registers its peer (`CreateProxyPeer`), the peer is moved to the pinned address(es)
-with the normal peer IP update (`UpdatePeerIP` / `UpdatePeerIPv6` by the system: validation,
-"peer IP updated" activity event, network map update). An earlier proxy peer of the same
-cluster that still holds the address is deleted first. A regular peer or a proxy of another
-cluster holding it is never touched: the new proxy peer then keeps its random address and the
-server logs an error. Failures never stop the proxy from registering.
+**Proxy peers.** When a proxy registers its peer (`CreateProxyPeer`), the peer moves to the
+lowest address of its pool that no peer holds, with the normal peer IP update by the system
+(validation, "peer IP updated" activity event, network map update). When every address is held,
+the proxy peer of the same cluster that has been disconnected longest is deleted and its address
+reused; connected proxy peers and other peers are never touched. A pool that is full of live
+proxies, or blocked by other peers, leaves the new proxy peer on its random address and logs an
+error. Several instances of one cluster therefore get different addresses from the same pool; a
+single instance usually keeps the lowest one. The address can change within the pool across
+restarts - trust the pool, not one address.
 
-Only for clusters with a single proxy instance (two instances of one cluster would take the
-address from each other). Invalid configuration is ignored with an error in the log.
+**Reservation.** No other peer gets a pool address: random allocation (new peers, IPv6 enabling,
+network range change) skips the pools, and a manual IP change (API, dashboard) to a pool address
+is refused with `IP … is reserved for the reverse proxy peers of cluster …` - for free pool
+addresses too. Peers that were already inside a pool before it was configured keep their address
+until moved (the server logs a warning for each when a proxy looks for a free address).
 
-Server log lines to look for: `get the fixed address(es)` (at the first proxy registration),
-`moved from ... to ...`, `deleting earlier embedded proxy peer`, `keeps its random address`.
+Unset, the server behaves exactly like upstream. Server log lines: `overlay address pool ...
+reserved` (startup), `moved from ... to ... (pool ...)`, `pool ... is full`, `keeps a random
+address`, `is used by peer ...; give that peer another address`.
 
 ## License
 
@@ -91,15 +103,25 @@ The binary reports the plain upstream version. The image is a drop-in replacemen
 ```bash
 git fetch upstream --tags
 git rebase --onto v0.84.1 v0.84.0 custom     # old base -> new base
-                                              # conflicts: only the two [custom] lines in peers/manager.go can collide
+                                              # conflicts: only the [custom] hook lines can collide (see below)
 go test ./idp/dex/                            # templates still load
-go test ./management/internals/modules/peers/ \
-  && go test -run EmbeddedProxyPeer ./management/server/   # fixed proxy peer address
+go test ./management/internals/modules/peers/... \
+  && go test -run ProxyPeerPools ./management/server/   # proxy peer address pools
 go run ./custom/preview                       # look at the pages
 git tag custom-0.84.1-1
 git push --force-with-lease origin custom
 git push origin custom-0.84.1-1
 ```
+
+Rebase notes for the address pools: the hook lines sit next to upstream code that may move.
+Search `grep -rn "\[custom\] .*proxy peer" management/ --include=*.go | grep -v _test` after the
+rebase; there must be 10 hits: the headers of `proxy_peer_ip.go` and `server/proxy_pool.go`, and
+8 hook lines - `CreateProxyPeer` (2, peers/manager.go), random IPv4 and IPv6 allocation in
+`AddPeer` (2, server/peer.go), `reallocateAccountPeerIPs`, `allocateIPv6WithRetry`,
+`validateIPForUpdate`, `updatePeerIPv6InTransaction` (4, server/account.go). peer.go and
+account.go also import `proxypool`. If upstream adds
+another place that allocates or changes peer IPs, give it the same hook. The tests above fail when
+a hook is missing.
 
 Do not push upstream `v*` tags or `main` / `release-*` branches to the fork: the upstream
 workflows in this repository trigger on those.
