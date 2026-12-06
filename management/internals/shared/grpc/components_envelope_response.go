@@ -72,6 +72,7 @@ func ToComponentSyncResponse(
 
 	nbConfig := toNetbirdConfig(config, turnCredentials, relayCredentials, extraSettings, settings)
 	resp.NetbirdConfig = integrationsConfig.ExtendNetBirdConfig(peer.ID, peerGroups, nbConfig, extraSettings)
+	resp.NetbirdConfig = customFlowConfig(peer.ID, peerGroups, resp.NetbirdConfig) // [custom] flow logging
 
 	// settings == nil → field stays nil → "no info in this snapshot", client
 	// preserves the deadline it already had. settings non-nil → emit either a
