@@ -48,7 +48,12 @@ Management side (`netbird-server` environment), see `custom_flow.go`:
 again (keep the URL set while doing that – without any flow config clients keep
 their last one until they restart).
 
-Clients need a NetBird policy that lets them reach the receiver's port.
+**Where clients reach it**: put the receiver outside the tunnel, e.g. behind the same reverse
+proxy as management (route `PathPrefix(/flow.FlowService/)` on the management host to flowrx as
+h2c, `NB_FLOW_URL=https://<management host>:443`). NetBird dials its own connections – the flow
+client included – around the tunnel: Linux marks them (a mesh address still works there), but
+macOS/iOS bind them to the physical interface (`client/net/net_darwin.go`), so a receiver on a
+mesh address is unreachable for those clients.
 
 ## Build
 
