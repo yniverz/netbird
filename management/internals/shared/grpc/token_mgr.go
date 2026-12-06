@@ -379,6 +379,7 @@ func (m *TimeBasedAuthSecretsManager) extendNetbirdConfig(ctx context.Context, p
 	}
 
 	extendedConfig := integrationsConfig.ExtendNetBirdConfig(peerID, peerGroups, update.NetbirdConfig, extraSettings)
+	extendedConfig = customFlowConfig(peerID, peerGroups, extendedConfig) // [custom] flow logging
 	update.NetbirdConfig = extendedConfig
 }
 
