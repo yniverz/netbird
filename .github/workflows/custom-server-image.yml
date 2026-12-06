@@ -6,6 +6,9 @@ name: Custom server image
 # The tagged commit must be based on the upstream release tag v<upstream version>.
 # Result: ghcr.io/<owner>/netbird-server:<upstream version>-<n> (immutable) and
 #         ghcr.io/<owner>/netbird-server:<upstream version>     (latest build for that version).
+# Trial builds: tag `custom-<upstream version>-<label>.<n>`, e.g. `custom-0.84.1-flow.1`
+#         -> ghcr.io/<owner>/netbird-server:<upstream version>-<label>.<n> only; the
+#         moving <upstream version> tag is left alone, so update scripts keep the main build.
 #
 # Tags never start with "v" and the branch is not main/release-*, so none of the
 # upstream workflows in this repository are triggered by it.
@@ -41,11 +44,16 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ ! "$REF_NAME" =~ ^custom-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]; then
-            echo "tag must look like custom-<x.y.z>-<n>, got: $REF_NAME" >&2
+          if [[ "$REF_NAME" =~ ^custom-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]; then
+            moving=true
+          elif [[ "$REF_NAME" =~ ^custom-([0-9]+\.[0-9]+\.[0-9]+)-([a-z][a-z0-9]*\.[0-9]+)$ ]]; then
+            moving=false
+          else
+            echo "tag must look like custom-<x.y.z>-<n> or custom-<x.y.z>-<label>.<n>, got: $REF_NAME" >&2
             exit 1
           fi
           {
+            echo "moving=${moving}"
             echo "version=${BASH_REMATCH[1]}"
             echo "build=${BASH_REMATCH[2]}"
             echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netbird-server"
@@ -95,7 +103,6 @@ jobs:
             --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
             --label "org.opencontainers.image.description=NetBird server ${VERSION}, modified (see custom/README.md in the source repository)" \
             -t "${IMAGE}:${VERSION}-${BUILD}" \
-            -t "${IMAGE}:${VERSION}" \
             .
 
       - name: Smoke test
@@ -112,6 +119,7 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
           BUILD: ${{ steps.tag.outputs.build }}
           IMAGE: ${{ steps.tag.outputs.image }}
+          MOVING: ${{ steps.tag.outputs.moving }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -121,7 +129,12 @@ jobs:
             exit 1
           fi
           docker push "${IMAGE}:${VERSION}-${BUILD}"
-          docker push "${IMAGE}:${VERSION}"
+          if [[ "$MOVING" == "true" ]]; then
+            docker tag "${IMAGE}:${VERSION}-${BUILD}" "${IMAGE}:${VERSION}"
+            docker push "${IMAGE}:${VERSION}"
+          else
+            echo "trial build: ${IMAGE}:${VERSION} not moved"
+          fi
           digest="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}:${VERSION}-${BUILD}" | grep -m1 -o 'sha256:[0-9a-f]\{64\}')"
           {
             echo "### Image"
