@@ -249,6 +249,7 @@ func (m *managerImpl) CreateProxyPeer(ctx context.Context, accountID string, pee
 	existingPeerID, err := m.store.GetPeerIDByKey(ctx, store.LockingStrengthNone, peerKey)
 	if err == nil && existingPeerID != "" {
 		// Same pubkey already registered — idempotent.
+		m.applyProxyPeerPins(ctx, accountID, peerKey, cluster) // [custom] fixed proxy peer IP, see proxy_peer_ip.go
 		return nil
 	}
 
@@ -274,6 +275,7 @@ func (m *managerImpl) CreateProxyPeer(ctx context.Context, accountID string, pee
 	if err != nil {
 		return fmt.Errorf("failed to create proxy peer: %w", err)
 	}
+	m.applyProxyPeerPins(ctx, accountID, peerKey, cluster) // [custom] fixed proxy peer IP, see proxy_peer_ip.go
 
 	return nil
 }
