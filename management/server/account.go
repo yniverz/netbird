@@ -27,6 +27,7 @@ import (
 	"github.com/netbirdio/netbird/idp/dex"
 	"github.com/netbirdio/netbird/management/internals/controllers/network_map"
 	"github.com/netbirdio/netbird/management/internals/controllers/peerliveness"
+	"github.com/netbirdio/netbird/management/internals/modules/peers/proxypool"
 	"github.com/netbirdio/netbird/management/internals/modules/reverseproxy/service"
 	nbconfig "github.com/netbirdio/netbird/management/internals/server/config"
 	"github.com/netbirdio/netbird/management/server/account"
@@ -2596,6 +2597,7 @@ func (am *DefaultAccountManager) reallocateAccountPeerIPs(ctx context.Context, t
 	}
 
 	var takenIPs []netip.Addr
+	takenIPs = append(takenIPs, proxypool.ReservedV4()...) // [custom] proxy peer pools
 
 	for _, peer := range peers {
 		newIP, err := types.AllocatePeerIP(newNetworkRange, takenIPs)
@@ -2790,6 +2792,7 @@ func allocateIPv6WithRetry(prefix netip.Prefix, taken map[netip.Addr]struct{}, p
 		if err != nil {
 			return netip.Addr{}, fmt.Errorf("allocate v6 for peer %s: %w", peerID, err)
 		}
+		newIP = proxypool.Avoid(newIP, func() (netip.Addr, error) { return types.AllocateRandomPeerIPv6(prefix) }) // [custom] proxy peer pools
 		if _, ok := taken[newIP]; !ok {
 			taken[newIP] = struct{}{}
 			return newIP, nil
@@ -2855,7 +2858,7 @@ func (am *DefaultAccountManager) validateIPForUpdate(account *types.Account, pee
 			return status.Errorf(status.InvalidArgument, "IP %s is already assigned to peer %s", newIP.String(), peer.ID)
 		}
 	}
-	return nil
+	return checkProxyPoolAssignment(peers, peerID, newIP) // [custom] proxy peer pools
 }
 
 func (am *DefaultAccountManager) UpdatePeerIP(ctx context.Context, accountID, userID, peerID string, newIP netip.Addr) error {
@@ -3034,6 +3037,9 @@ func (am *DefaultAccountManager) updatePeerIPv6InTransaction(ctx context.Context
 
 	if peer.IPv6.IsValid() && peer.IPv6 == newIPv6 {
 		return false, nil
+	}
+	if err := proxypool.CheckAssign(peer.ProxyMeta.Embedded, peer.ProxyMeta.Cluster, newIPv6); err != nil { // [custom] proxy peer pools
+		return false, err
 	}
 
 	if err := am.checkIPv6Collision(ctx, transaction, accountID, peerID, newIPv6); err != nil {
