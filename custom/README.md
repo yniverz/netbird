@@ -18,11 +18,14 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/server/proxy_pool.go` | Pool check for manual IP changes (new file) |
 | `management/internals/modules/peers/manager.go`, `management/server/peer.go`, `management/server/account.go` | Hook lines marked `[custom] ... proxy peer` (2 + 2 + 4) and the `proxypool` import, see "Rebase notes" |
 | `…/proxypool/proxypool_test.go`, `…/peers/proxy_peer_ip_test.go`, `management/server/proxy_peer_ip_test.go` | Tests (new files) |
+| `management/internals/shared/grpc/custom_flow.go` (+ `_test.go`) | Flow logging config for clients from `NB_FLOW_*` env (new files; branch `flow-trial`) |
+| `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go` | One hook line each, marked `[custom] flow logging` (branch `flow-trial`) |
+| `custom/flowreceiver/` | `flowrx`, a flow receiver – separate Go module, not part of the server image (branch `flow-trial`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
-No API or protocol is changed. The only behaviour change is opt-in: without
-`NB_PROXY_PEER_IPS` the server behaves exactly like upstream. `git diff v<upstream version> custom`
+No API or protocol is changed. The behaviour changes are opt-in: without
+`NB_PROXY_PEER_IPS` and `NB_FLOW_URL` the server behaves exactly like upstream. `git diff v<upstream version> custom`
 shows everything.
 
 ## Reverse-proxy peer address pools
@@ -79,6 +82,30 @@ go run ./custom/preview
 Serves the embedded IdP on http://localhost:8765 through the same code path as the server
 (throwaway database, demo account), plus every template rendered with sample data under
 `/render/`. Templates are embedded at build time, so restart after editing.
+
+## Flow logging (branch `flow-trial`)
+
+Upstream clients can report their connections ("network traffic events", `client/internal/netflow`)
+to a flow receiver, but self-hosted management never sends them a `FlowConfig`: the open-source
+integrations hook `ExtendNetBirdConfig` returns the config unchanged. `custom_flow.go` adds one after
+that hook from env variables on **netbird-server**:
+
+```
+NB_FLOW_URL=http://<receiver>:7090   # unset = off (upstream behaviour)
+NB_FLOW_SECRET=<shared secret>        # per-peer token: payload = peer ID, signature = HMAC-SHA256
+NB_FLOW_GROUPS=<group id>,...         # optional; peers outside get an explicit "disabled"
+NB_FLOW_INTERVAL=1m  NB_FLOW_COUNTERS=true  NB_FLOW_DNS=false  NB_FLOW_EXIT_NODES=false
+NB_FLOW_ENABLED=false                 # switch clients off again (keep the URL set for that)
+```
+
+Clients are unchanged upstream builds. `custom/flowreceiver/` (`flowrx`) is a receiver for it with
+SQLite storage, ICMP off by default (switchable, time-limited), retention and a read-only HTTP API;
+see its README. Rebase notes: `grep -rn "\[custom\] flow logging" management/` = 3 hook lines;
+`go test -run 'FlowSettings' ./management/internals/shared/grpc/` and `cd custom/flowreceiver && go test ./...`.
+
+Trial images: tag `custom-<upstream version>-<label>.<n>` (e.g. `custom-0.84.1-flow.1`) builds
+`ghcr.io/<owner>/netbird-server:<upstream version>-<label>.<n>` only and leaves the moving
+`<upstream version>` tag on the main build.
 
 ## Build
 
