@@ -103,6 +103,20 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The dropped ICMP event is acknowledged at once; wait for that before switching ICMP on,
+	// otherwise the receiver may read the event only after the switch.
+	for waited := time.Duration(0); ; waited += 50 * time.Millisecond {
+		mu.Lock()
+		done := acked[2]
+		mu.Unlock()
+		if done {
+			break
+		}
+		if waited > 5*time.Second {
+			t.Fatal("ICMP event 2 not acknowledged")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	// ICMP on, then another ICMP event is stored.
 	if err := icmpCommand(dir, []string{"on", "5m"}); err != nil {
 		t.Fatal(err)
