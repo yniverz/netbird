@@ -39,7 +39,7 @@ func event(id byte, protocol uint32, dstPort uint32) *proto.FlowEvent {
 	now := timestamppb.Now()
 	f := &proto.FlowFields{
 		Type: proto.Type_TYPE_UNKNOWN, Direction: proto.Direction_INGRESS, Protocol: protocol,
-		SourceIp: net.ParseIP("100.90.51.187").To4(), DestIp: net.ParseIP("10.0.4.181").To4(),
+		SourceIp: net.ParseIP("100.64.0.7").To4(), DestIp: net.ParseIP("192.168.100.5").To4(),
 		RxBytes: 1000, TxBytes: 200, NumOfStarts: 3, NumOfEnds: 2,
 	}
 	if protocol == 1 {
@@ -144,7 +144,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("want 3 rows, got %d: %v", len(rows), rows)
 	}
 	first := rows[1].(map[string]any)
-	if first["peer_id"] != "peer1" || first["dst_port"].(float64) != 22 || first["src_ip"] != "100.90.51.187" {
+	if first["peer_id"] != "peer1" || first["dst_port"].(float64) != 22 || first["src_ip"] != "100.64.0.7" {
 		t.Errorf("row: %v", first)
 	}
 	_, sum := get("/api/summary?since=10m", true)
