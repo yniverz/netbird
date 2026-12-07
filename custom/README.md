@@ -18,14 +18,17 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/server/proxy_pool.go` | Pool check for manual IP changes (new file) |
 | `management/internals/modules/peers/manager.go`, `management/server/peer.go`, `management/server/account.go` | Hook lines marked `[custom] ... proxy peer` (2 + 2 + 4) and the `proxypool` import, see "Rebase notes" |
 | `…/proxypool/proxypool_test.go`, `…/peers/proxy_peer_ip_test.go`, `management/server/proxy_peer_ip_test.go` | Tests (new files) |
-| `management/internals/shared/grpc/custom_flow.go` (+ `_test.go`) | Flow logging config for clients from `NB_FLOW_*` env (new files; branch `flow-trial`) |
-| `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go` | One hook line each, marked `[custom] flow logging` (branch `flow-trial`) |
-| `custom/flowreceiver/` | `flowrx`, a flow receiver – separate Go module, not part of the server image (branch `flow-trial`) |
+| `management/internals/custom/flowlog/` | Flow logging: settings persistence, FlowConfig + per-peer tokens, flow receiver (`flow.FlowService`), `flows.db`, traffic events / topology API, tests (new package; branch `flow-trial`) |
+| `management/internals/server/custom_flow.go`, `management/server/types/custom_flow_settings.go` | Server wiring and the `FlowLogSettings` type (new files; branch `flow-trial`) |
+| `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go`, `management/internals/server/server.go`, `modules.go`, `management/server/settings/manager.go`, `management/server/types/settings.go`, `management/server/http/handlers/accounts/accounts_handler.go` | Hook lines marked `[custom] flow logging`, see "Flow logging" (branch `flow-trial`) |
+| `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated (branch `flow-trial`) |
+| `custom/flowreceiver/` | `flowrx`, the standalone receiver of the trial – separate Go module, not part of the server image; superseded by `flowlog`, removed after the switch (branch `flow-trial`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
-No API or protocol is changed. The behaviour changes are opt-in: without
-`NB_PROXY_PEER_IPS` and `NB_FLOW_URL` the server behaves exactly like upstream. `git diff v<upstream version> custom`
+No protocol is changed; the API gains the endpoints and settings fields upstream's cloud has
+(branch `flow-trial`). The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
+`NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events). `git diff v<upstream version> custom`
 shows everything.
 
 ## Reverse-proxy peer address pools
@@ -85,23 +88,75 @@ Serves the embedded IdP on http://localhost:8765 through the same code path as t
 
 ## Flow logging (branch `flow-trial`)
 
-Upstream clients can report their connections ("network traffic events", `client/internal/netflow`)
-to a flow receiver, but self-hosted management never sends them a `FlowConfig`: the open-source
-integrations hook `ExtendNetBirdConfig` returns the config unchanged. `custom_flow.go` adds one after
-that hook from env variables on **netbird-server**:
+Upstream clients report their connections ("network traffic events", `client/internal/netflow`)
+once management sends them a `FlowConfig`; self-hosted management never does, and it has no
+receiver or API for the events. `management/internals/custom/flowlog` adds all of it:
+
+- **Settings** per account, editable through `PUT /api/accounts/{id}` (`settings.extra`, i.e. the
+  dashboard): upstream's `network_traffic_logs_enabled`, `_logs_groups`, `_packet_counter_enabled`
+  plus `network_traffic_interval_seconds` (10–600, default 60), `_icmp_until` (RFC 3339,
+  `"forever"` or `""`), `_dns_enabled`, `_exit_node_enabled`, `_retention_days` (default 7),
+  `_rollup_days` (default 365). Fields omitted in a request keep their value. Stored in the
+  fork's own table `custom_flow_settings` in the main store (no upstream schema change); an
+  account that never changed them uses the `NB_FLOW_*` defaults below.
+- **FlowConfig** for every peer from those settings, sent with the sync response and every
+  credentials refresh; a change of a client-side setting makes every peer's refresh loop push at
+  once. Peers outside the groups, or a disabled
+  account, get an explicit "disabled" config. Each peer gets a token: payload
+  `<peer id>.<interval seconds>`, signature HMAC-SHA256 with a server-internal key (table
+  `custom_flow_keys`, created on first start) – no shared secret. Changing the interval changes
+  every token, so clients rebuild their flow client and use the new interval.
+- **Receiver**: `flow.FlowService` on management's gRPC server (same port as management).
+  Unknown/deleted peers and peers that may not report are refused; events go to `flows.db`
+  (SQLite, WAL, next to `store.db`/`access_logs.db`, `NB_FLOW_SQLITE_FILE` overrides) in batches
+  and are acknowledged after the commit; event IDs dedupe resends. ICMP is dropped (but
+  acknowledged) unless `network_traffic_icmp_until` allows it. Retention and an hourly rollup
+  table (`flows_hourly`) run every 10 minutes.
+- **API**: `GET /api/events/network-traffic` per the existing spec (paging, filters, enriched
+  source/destination: peers incl. hidden reverse-proxy peers `proxy <cluster>`, host/subnet/domain
+  resources with the client's public ID mapped to the API ID, routes/exit nodes; policy from the
+  reported rule ID; user of the peer; geo), permission `events.read`;
+  `GET /api/events/network-traffic/stream` (Server-Sent Events, `event: traffic` + JSON array per
+  stored batch, `: ping` every 25 s); `GET /api/topology` (hidden reverse-proxy peers), permission
+  `peers.read`.
+
+Environment on **netbird-server**:
 
 ```
-NB_FLOW_URL=http://<receiver>:7090   # unset = off (upstream behaviour)
-NB_FLOW_SECRET=<shared secret>        # per-peer token: payload = peer ID, signature = HMAC-SHA256
-NB_FLOW_GROUPS=<group id>,...         # optional; peers outside get an explicit "disabled"
-NB_FLOW_INTERVAL=1m  NB_FLOW_COUNTERS=true  NB_FLOW_DNS=false  NB_FLOW_EXIT_NODES=false
-NB_FLOW_ENABLED=false                 # switch clients off again (keep the URL set for that)
+NB_FLOW_URL=https://<management host>:443   # where clients send events; unset = no FlowConfig (upstream behaviour)
+# defaults for accounts that never saved flow settings:
+NB_FLOW_ENABLED=true  NB_FLOW_GROUPS=<group id>,...  NB_FLOW_INTERVAL=1m  NB_FLOW_COUNTERS=true
+NB_FLOW_DNS=false  NB_FLOW_EXIT_NODES=false  NB_FLOW_ICMP_UNTIL=  NB_FLOW_RETENTION_DAYS=7  NB_FLOW_ROLLUP_DAYS=365
 ```
 
-Clients are unchanged upstream builds. `custom/flowreceiver/` (`flowrx`) is a receiver for it with
-SQLite storage, ICMP off by default (switchable, time-limited), retention and a read-only HTTP API;
-see its README. Rebase notes: `grep -rn "\[custom\] flow logging" management/` = 3 hook lines;
-`go test -run 'FlowSettings' ./management/internals/shared/grpc/` and `cd custom/flowreceiver && go test ./...`.
+`NB_FLOW_URL` is usually the management URL itself: the receiver shares management's port, and a
+reverse proxy in front only has to pass `/flow.FlowService/` (gRPC) like `/management.ManagementService/`.
+macOS/iOS clients bind their flow connection to the physical interface, so the URL must be
+reachable outside the tunnel. An invalid value disables flow logging (logged); it never stops
+the server. `NB_FLOW_SECRET` of the trial is no longer used.
+
+Known limits: source/destination filters on IPv6 subnet resources match only rows that carry the
+resource ID; `flow_id` in the API is the stored event's ID (unique per row – the dashboard keys
+rows by it), not the client's connection ID; kernel-mode peers report no rule IDs, so their events
+have no policy.
+
+Rebase notes: `grep -rn "\[custom\] flow logging" management/ --include='*.go' | grep -v _test | grep -v "^management/internals/custom/" | grep -v 'custom/flowlog"'`
+= 15 lines: the headers of `server/custom_flow.go` and `types/custom_flow_settings.go`, and 13
+hooks – `ApplyFlowConfig` after each `ExtendNetBirdConfig` (3: `conversion.go`, `token_mgr.go`,
+`components_envelope_response.go`), a `case <-flowlog.ConfigChanged(accountID)` in the relay and
+auth token refresh loops of `token_mgr.go` (2, each followed by the loop's usual push: network map
+updates carry no `NetbirdConfig`, so this is what brings a changed FlowConfig to connected peers
+within seconds instead of at the next credentials refresh), `registerCustomFlowLogging` in `NewServer` (1, `server.go`),
+`WrapExtraSettings` in `SettingsManager` (1, `modules.go`), `CopyIntegrationFieldsFrom` in
+`settings/manager.go` `GetExtraSettings` (1), `FlowLog` field + `Copy` + `CopyIntegrationFieldsFrom`
+(3, `types/settings.go`), `ExtraFromAPI` / `ExtraToAPI` (2, `accounts_handler.go`). Plus the
+`flowlog` import in 5 of those files. If upstream adds a place that builds a `NetbirdConfig`
+(`grep -rn ExtendNetBirdConfig management/`), give it the same hook. The OpenAPI additions are
+additive; regenerate with `shared/management/http/api/generate.sh`. Tests:
+`go test ./management/internals/custom/flowlog/` (unit + end-to-end: NetBird's flow client →
+FlowService → flows.db → REST/SSE) and
+`go test -tags integration -run Test_CustomFlow ./management/server/http/testing/integration/`
+(settings through the real accounts handler and account manager, FlowConfig push).
 
 Trial images: tag `custom-<upstream version>-<label>.<n>` (e.g. `custom-0.84.1-flow.1`) builds
 `ghcr.io/<owner>/netbird-server:<upstream version>-<label>.<n>` only and leaves the moving

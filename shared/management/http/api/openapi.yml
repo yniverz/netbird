@@ -461,6 +461,36 @@ components:
           description: (Cloud only) Enables resolving user IDs to email addresses in streamed activity and network traffic events.
           type: boolean
           example: false
+        network_traffic_interval_seconds:
+          description: Reporting and aggregation window of the peers' traffic events, in seconds (10-600). Omit in a request to keep the current value.
+          type: integer
+          minimum: 10
+          maximum: 600
+          example: 60
+        network_traffic_icmp_until:
+          description: Store ICMP traffic events until this RFC 3339 time, "forever", or "" (ICMP events are dropped). Omit in a request to keep the current value.
+          type: string
+          example: "2026-12-07T18:00:00Z"
+        network_traffic_dns_enabled:
+          description: Collect DNS traffic events (UDP 53 and the DNS forwarder). Omit in a request to keep the current value.
+          type: boolean
+          example: false
+        network_traffic_exit_node_enabled:
+          description: Collect traffic events of connections through exit nodes. Omit in a request to keep the current value.
+          type: boolean
+          example: false
+        network_traffic_retention_days:
+          description: Days to keep traffic events (1-3650). Omit in a request to keep the current value.
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 7
+        network_traffic_rollup_days:
+          description: Days to keep the hourly traffic summaries (0-3650, 0 = no summaries). Omit in a request to keep the current value.
+          type: integer
+          minimum: 0
+          maximum: 3650
+          example: 365
       required:
         - peer_approval_enabled
         - user_approval_required
@@ -2721,6 +2751,65 @@ components:
         - page_size
         - total_records
         - total_pages
+    TopologyProxyPeer:
+      type: object
+      description: A reverse-proxy peer (hidden from the peers list).
+      properties:
+        id:
+          type: string
+          description: Peer ID
+          example: "ch8i4ug6lnn4g9hqv7m0"
+        name:
+          type: string
+          description: Display name, "proxy <cluster>"
+          example: "proxy proxy.example.com"
+        ip:
+          type: string
+          description: Overlay IPv4 address
+          example: "100.64.0.4"
+        cluster:
+          type: string
+          description: Reverse-proxy cluster address
+          example: "proxy.example.com"
+        connection_ip:
+          type: string
+          description: Address the peer connects to management from
+          example: "203.0.113.10"
+        country_code:
+          type: string
+          example: "DE"
+        city_name:
+          type: string
+          example: "Berlin"
+        network_addresses:
+          type: array
+          description: Local network addresses of the proxy host (prefix notation)
+          items:
+            type: string
+            example: "192.168.1.10/24"
+        connected:
+          type: boolean
+          description: Whether the peer is connected to management
+          example: true
+      required:
+        - id
+        - name
+        - ip
+        - cluster
+        - connection_ip
+        - country_code
+        - city_name
+        - network_addresses
+        - connected
+    TopologyResponse:
+      type: object
+      properties:
+        proxy_peers:
+          type: array
+          items:
+            $ref: '#/components/schemas/TopologyProxyPeer'
+      required:
+        - proxy_peers
     ProxyAccessLog:
       type: object
       properties:
@@ -9376,7 +9465,6 @@ paths:
       summary: List all Traffic Events
       description: Returns a list of all network traffic events
       tags: [ Events ]
-      x-cloud-only: true
       x-experimental: true
       parameters:
         - name: page
@@ -9476,6 +9564,98 @@ paths:
                 $ref: "#/components/schemas/NetworkTrafficEventsResponse"
         '400':
           "$ref": "#/components/responses/bad_request"
+        '401':
+          "$ref": "#/components/responses/requires_authentication"
+        '403':
+          "$ref": "#/components/responses/forbidden"
+        '500':
+          "$ref": "#/components/responses/internal_error"
+  /api/events/network-traffic/stream:
+    get:
+      summary: Stream Traffic Events
+      description: |
+        Server-Sent Events. Every stored batch of traffic events that matches the filters is sent as
+        `event: traffic` with `data:` = a JSON array of NetworkTrafficEvent. A `: ping` comment is sent every 25 seconds.
+        Takes the filters of `GET /api/events/network-traffic` without paging and dates.
+      tags: [ Events ]
+      x-experimental: true
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: reporter_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: source_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: destination_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: protocol
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ TYPE_UNKNOWN, TYPE_START, TYPE_END, TYPE_DROP ]
+        - name: connection_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ P2P, ROUTED ]
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ INGRESS, EGRESS, DIRECTION_UNKNOWN ]
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          "$ref": "#/components/responses/bad_request"
+        '401':
+          "$ref": "#/components/responses/requires_authentication"
+        '403':
+          "$ref": "#/components/responses/forbidden"
+        '500':
+          "$ref": "#/components/responses/internal_error"
+  /api/topology:
+    get:
+      summary: Topology facts
+      description: Facts for a network map that the other endpoints don't expose, such as the hidden reverse-proxy peers.
+      tags: [ Peers ]
+      x-experimental: true
+      responses:
+        "200":
+          description: Topology facts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopologyResponse"
         '401':
           "$ref": "#/components/responses/requires_authentication"
         '403':

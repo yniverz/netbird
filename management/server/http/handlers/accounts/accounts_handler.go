@@ -15,6 +15,7 @@ import (
 
 	goversion "github.com/hashicorp/go-version"
 
+	"github.com/netbirdio/netbird/management/internals/custom/flowlog" // [custom] flow logging
 	"github.com/netbirdio/netbird/management/server/account"
 	nbcontext "github.com/netbirdio/netbird/management/server/context"
 	"github.com/netbirdio/netbird/management/server/settings"
@@ -243,6 +244,9 @@ func (h *handler) updateAccountRequestSettings(req api.PutApiAccountsAccountIdJS
 		}
 		if req.Settings.Extra.UserEmailMappingEnabled != nil {
 			returnSettings.Extra.UserEmailMappingEnabled = *req.Settings.Extra.UserEmailMappingEnabled
+		}
+		if err := flowlog.ExtraFromAPI(req.Settings.Extra, returnSettings.Extra); err != nil { // [custom] flow logging
+			return nil, err
 		}
 	}
 
@@ -480,6 +484,7 @@ func toAccountResponse(accountID string, settings *types.Settings, meta *types.A
 			NetworkTrafficPacketCounterEnabled: settings.Extra.FlowPacketCounterEnabled,
 			UserEmailMappingEnabled:            &settings.Extra.UserEmailMappingEnabled,
 		}
+		flowlog.ExtraToAPI(settings.Extra, apiSettings.Extra) // [custom] flow logging
 	}
 
 	return &api.Account{

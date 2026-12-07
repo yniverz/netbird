@@ -1427,6 +1427,69 @@ func (e GetApiEventsNetworkTrafficParamsDirection) Valid() bool {
 	}
 }
 
+// Defines values for GetApiEventsNetworkTrafficStreamParamsType.
+const (
+	GetApiEventsNetworkTrafficStreamParamsTypeTYPEDROP    GetApiEventsNetworkTrafficStreamParamsType = "TYPE_DROP"
+	GetApiEventsNetworkTrafficStreamParamsTypeTYPEEND     GetApiEventsNetworkTrafficStreamParamsType = "TYPE_END"
+	GetApiEventsNetworkTrafficStreamParamsTypeTYPESTART   GetApiEventsNetworkTrafficStreamParamsType = "TYPE_START"
+	GetApiEventsNetworkTrafficStreamParamsTypeTYPEUNKNOWN GetApiEventsNetworkTrafficStreamParamsType = "TYPE_UNKNOWN"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEventsNetworkTrafficStreamParamsType enum.
+func (e GetApiEventsNetworkTrafficStreamParamsType) Valid() bool {
+	switch e {
+	case GetApiEventsNetworkTrafficStreamParamsTypeTYPEDROP:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsTypeTYPEEND:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsTypeTYPESTART:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsTypeTYPEUNKNOWN:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEventsNetworkTrafficStreamParamsConnectionType.
+const (
+	GetApiEventsNetworkTrafficStreamParamsConnectionTypeP2P    GetApiEventsNetworkTrafficStreamParamsConnectionType = "P2P"
+	GetApiEventsNetworkTrafficStreamParamsConnectionTypeROUTED GetApiEventsNetworkTrafficStreamParamsConnectionType = "ROUTED"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEventsNetworkTrafficStreamParamsConnectionType enum.
+func (e GetApiEventsNetworkTrafficStreamParamsConnectionType) Valid() bool {
+	switch e {
+	case GetApiEventsNetworkTrafficStreamParamsConnectionTypeP2P:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsConnectionTypeROUTED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEventsNetworkTrafficStreamParamsDirection.
+const (
+	GetApiEventsNetworkTrafficStreamParamsDirectionDIRECTIONUNKNOWN GetApiEventsNetworkTrafficStreamParamsDirection = "DIRECTION_UNKNOWN"
+	GetApiEventsNetworkTrafficStreamParamsDirectionEGRESS           GetApiEventsNetworkTrafficStreamParamsDirection = "EGRESS"
+	GetApiEventsNetworkTrafficStreamParamsDirectionINGRESS          GetApiEventsNetworkTrafficStreamParamsDirection = "INGRESS"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEventsNetworkTrafficStreamParamsDirection enum.
+func (e GetApiEventsNetworkTrafficStreamParamsDirection) Valid() bool {
+	switch e {
+	case GetApiEventsNetworkTrafficStreamParamsDirectionDIRECTIONUNKNOWN:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsDirectionEGRESS:
+		return true
+	case GetApiEventsNetworkTrafficStreamParamsDirectionINGRESS:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiEventsProxyParamsSortBy.
 const (
 	GetApiEventsProxyParamsSortByAuthMethod GetApiEventsProxyParamsSortBy = "auth_method"
@@ -1647,6 +1710,18 @@ type AccountDashboardFeatures struct {
 
 // AccountExtraSettings defines model for AccountExtraSettings.
 type AccountExtraSettings struct {
+	// NetworkTrafficDnsEnabled Collect DNS traffic events (UDP 53 and the DNS forwarder). Omit in a request to keep the current value.
+	NetworkTrafficDnsEnabled *bool `json:"network_traffic_dns_enabled,omitempty"`
+
+	// NetworkTrafficExitNodeEnabled Collect traffic events of connections through exit nodes. Omit in a request to keep the current value.
+	NetworkTrafficExitNodeEnabled *bool `json:"network_traffic_exit_node_enabled,omitempty"`
+
+	// NetworkTrafficIcmpUntil Store ICMP traffic events until this RFC 3339 time, "forever", or "" (ICMP events are dropped). Omit in a request to keep the current value.
+	NetworkTrafficIcmpUntil *string `json:"network_traffic_icmp_until,omitempty"`
+
+	// NetworkTrafficIntervalSeconds Reporting and aggregation window of the peers' traffic events, in seconds (10-600). Omit in a request to keep the current value.
+	NetworkTrafficIntervalSeconds *int `json:"network_traffic_interval_seconds,omitempty"`
+
 	// NetworkTrafficLogsEnabled Enables or disables network traffic logging. If enabled, all network traffic events from peers will be stored.
 	NetworkTrafficLogsEnabled bool `json:"network_traffic_logs_enabled"`
 
@@ -1655,6 +1730,12 @@ type AccountExtraSettings struct {
 
 	// NetworkTrafficPacketCounterEnabled Enables or disables network traffic packet counter. If enabled, network packets and their size will be counted and reported. (This can have an slight impact on performance)
 	NetworkTrafficPacketCounterEnabled bool `json:"network_traffic_packet_counter_enabled"`
+
+	// NetworkTrafficRetentionDays Days to keep traffic events (1-3650). Omit in a request to keep the current value.
+	NetworkTrafficRetentionDays *int `json:"network_traffic_retention_days,omitempty"`
+
+	// NetworkTrafficRollupDays Days to keep the hourly traffic summaries (0-3650, 0 = no summaries). Omit in a request to keep the current value.
+	NetworkTrafficRollupDays *int `json:"network_traffic_rollup_days,omitempty"`
 
 	// PeerApprovalEnabled (Cloud only) Enables or disables peer approval globally. If enabled, all peers added will be in pending state until approved by an admin.
 	PeerApprovalEnabled bool `json:"peer_approval_enabled"`
@@ -5639,6 +5720,38 @@ type TenantResponse struct {
 // TenantResponseStatus The status of the tenant
 type TenantResponseStatus string
 
+// TopologyProxyPeer A reverse-proxy peer (hidden from the peers list).
+type TopologyProxyPeer struct {
+	CityName string `json:"city_name"`
+
+	// Cluster Reverse-proxy cluster address
+	Cluster string `json:"cluster"`
+
+	// Connected Whether the peer is connected to management
+	Connected bool `json:"connected"`
+
+	// ConnectionIp Address the peer connects to management from
+	ConnectionIp string `json:"connection_ip"`
+	CountryCode  string `json:"country_code"`
+
+	// Id Peer ID
+	Id string `json:"id"`
+
+	// Ip Overlay IPv4 address
+	Ip string `json:"ip"`
+
+	// Name Display name, "proxy <cluster>"
+	Name string `json:"name"`
+
+	// NetworkAddresses Local network addresses of the proxy host (prefix notation)
+	NetworkAddresses []string `json:"network_addresses"`
+}
+
+// TopologyResponse defines model for TopologyResponse.
+type TopologyResponse struct {
+	ProxyPeers []TopologyProxyPeer `json:"proxy_peers"`
+}
+
 // UpdateAzureIntegrationRequest defines model for UpdateAzureIntegrationRequest.
 type UpdateAzureIntegrationRequest struct {
 	// ClientId Azure AD application (client) ID
@@ -6183,6 +6296,28 @@ type GetApiEventsNetworkTrafficParamsConnectionType string
 
 // GetApiEventsNetworkTrafficParamsDirection defines parameters for GetApiEventsNetworkTraffic.
 type GetApiEventsNetworkTrafficParamsDirection string
+
+// GetApiEventsNetworkTrafficStreamParams defines parameters for GetApiEventsNetworkTrafficStream.
+type GetApiEventsNetworkTrafficStreamParams struct {
+	UserId         *string                                               `form:"user_id,omitempty" json:"user_id,omitempty"`
+	ReporterId     *string                                               `form:"reporter_id,omitempty" json:"reporter_id,omitempty"`
+	SourceId       *string                                               `form:"source_id,omitempty" json:"source_id,omitempty"`
+	DestinationId  *string                                               `form:"destination_id,omitempty" json:"destination_id,omitempty"`
+	Protocol       *int                                                  `form:"protocol,omitempty" json:"protocol,omitempty"`
+	Type           *GetApiEventsNetworkTrafficStreamParamsType           `form:"type,omitempty" json:"type,omitempty"`
+	ConnectionType *GetApiEventsNetworkTrafficStreamParamsConnectionType `form:"connection_type,omitempty" json:"connection_type,omitempty"`
+	Direction      *GetApiEventsNetworkTrafficStreamParamsDirection      `form:"direction,omitempty" json:"direction,omitempty"`
+	Search         *string                                               `form:"search,omitempty" json:"search,omitempty"`
+}
+
+// GetApiEventsNetworkTrafficStreamParamsType defines parameters for GetApiEventsNetworkTrafficStream.
+type GetApiEventsNetworkTrafficStreamParamsType string
+
+// GetApiEventsNetworkTrafficStreamParamsConnectionType defines parameters for GetApiEventsNetworkTrafficStream.
+type GetApiEventsNetworkTrafficStreamParamsConnectionType string
+
+// GetApiEventsNetworkTrafficStreamParamsDirection defines parameters for GetApiEventsNetworkTrafficStream.
+type GetApiEventsNetworkTrafficStreamParamsDirection string
 
 // GetApiEventsProxyParams defines parameters for GetApiEventsProxy.
 type GetApiEventsProxyParams struct {
