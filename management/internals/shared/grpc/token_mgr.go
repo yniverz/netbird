@@ -15,6 +15,7 @@ import (
 
 	integrationsConfig "github.com/netbirdio/management-integrations/integrations/config"
 	"github.com/netbirdio/netbird/management/internals/controllers/network_map"
+	"github.com/netbirdio/netbird/management/internals/custom/flowlog" // [custom] flow logging
 	nbconfig "github.com/netbirdio/netbird/management/internals/server/config"
 	"github.com/netbirdio/netbird/management/server/groups"
 	"github.com/netbirdio/netbird/management/server/settings"
@@ -252,6 +253,8 @@ func (m *TimeBasedAuthSecretsManager) refreshRelayTokens(ctx context.Context, ac
 			return
 		case <-ticker.C:
 			m.pushNewRelayTokens(ctx, accountID, peerID, keys)
+		case <-flowlog.ConfigChanged(accountID): // [custom] flow logging: push the new FlowConfig now
+			m.pushNewRelayTokens(ctx, accountID, peerID, keys)
 		}
 	}
 }
@@ -268,6 +271,8 @@ func (m *TimeBasedAuthSecretsManager) refreshAuthTokens(ctx context.Context, acc
 			log.WithContext(ctx).Tracef("stopping auth token refresh for %s", peerID)
 			return
 		case <-ticker.C:
+			m.pushNewAuthToken(ctx, accountID, peerID, keys)
+		case <-flowlog.ConfigChanged(accountID): // [custom] flow logging: push the new FlowConfig now
 			m.pushNewAuthToken(ctx, accountID, peerID, keys)
 		}
 	}
@@ -381,7 +386,7 @@ func (m *TimeBasedAuthSecretsManager) extendNetbirdConfig(ctx context.Context, p
 	}
 
 	extendedConfig := integrationsConfig.ExtendNetBirdConfig(peerID, peerGroups, update.NetbirdConfig, extraSettings)
-	extendedConfig = customFlowConfig(peerID, peerGroups, extendedConfig) // [custom] flow logging
+	extendedConfig = flowlog.ApplyFlowConfig(peerID, peerGroups, extendedConfig, extraSettings) // [custom] flow logging
 	update.NetbirdConfig = extendedConfig
 }
 

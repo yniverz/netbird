@@ -17,6 +17,7 @@ import (
 	auth "github.com/netbirdio/netbird/shared/sessionauth"
 
 	"github.com/netbirdio/netbird/management/internals/controllers/network_map/controller/cache"
+	"github.com/netbirdio/netbird/management/internals/custom/flowlog" // [custom] flow logging
 	nbconfig "github.com/netbirdio/netbird/management/internals/server/config"
 	"github.com/netbirdio/netbird/management/server/types"
 	"github.com/netbirdio/netbird/shared/management/networkmap"
@@ -173,7 +174,7 @@ func ToSyncResponse(ctx context.Context, config *nbconfig.Config, httpConfig *nb
 
 	nbConfig := toNetbirdConfig(config, turnCredentials, relayCredentials, extraSettings, settings)
 	extendedConfig := integrationsConfig.ExtendNetBirdConfig(peer.ID, peerGroups, nbConfig, extraSettings)
-	extendedConfig = customFlowConfig(peer.ID, peerGroups, extendedConfig) // [custom] flow logging
+	extendedConfig = flowlog.ApplyFlowConfig(peer.ID, peerGroups, extendedConfig, extraSettings) // [custom] flow logging
 	response.NetbirdConfig = extendedConfig
 
 	remotePeers := make([]*proto.RemotePeerConfig, 0, len(networkMap.Peers)+len(networkMap.OfflinePeers))
