@@ -5,6 +5,7 @@ import (
 
 	integrationsConfig "github.com/netbirdio/management-integrations/integrations/config"
 
+	"github.com/netbirdio/netbird/management/internals/custom/flowlog" // [custom] flow logging
 	nbconfig "github.com/netbirdio/netbird/management/internals/server/config"
 	"github.com/netbirdio/netbird/management/server/types"
 	sharedgrpc "github.com/netbirdio/netbird/shared/management/grpc"
@@ -72,7 +73,7 @@ func ToComponentSyncResponse(
 
 	nbConfig := toNetbirdConfig(config, turnCredentials, relayCredentials, extraSettings, settings)
 	resp.NetbirdConfig = integrationsConfig.ExtendNetBirdConfig(peer.ID, peerGroups, nbConfig, extraSettings)
-	resp.NetbirdConfig = customFlowConfig(peer.ID, peerGroups, resp.NetbirdConfig) // [custom] flow logging
+	resp.NetbirdConfig = flowlog.ApplyFlowConfig(peer.ID, peerGroups, resp.NetbirdConfig, extraSettings) // [custom] flow logging
 
 	// settings == nil → field stays nil → "no info in this snapshot", client
 	// preserves the deadline it already had. settings non-nil → emit either a

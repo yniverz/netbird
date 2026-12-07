@@ -182,6 +182,8 @@ type ExtraSettings struct {
 	// UserEmailMappingEnabled opts in to resolving user IDs to emails in streamed
 	// activity events and network traffic events.
 	UserEmailMappingEnabled bool `gorm:"-"`
+
+	FlowLog FlowLogSettings `gorm:"-"` // [custom] flow logging
 }
 
 // Copy copies the ExtraSettings struct
@@ -197,6 +199,7 @@ func (e *ExtraSettings) Copy() *ExtraSettings {
 		FlowENCollectionEnabled:   e.FlowENCollectionEnabled,
 		FlowDnsCollectionEnabled:  e.FlowDnsCollectionEnabled,
 		UserEmailMappingEnabled:   e.UserEmailMappingEnabled,
+		FlowLog:                   e.FlowLog.Copy(), // [custom] flow logging
 	}
 }
 
@@ -209,4 +212,5 @@ func (e *ExtraSettings) CopyIntegrationFieldsFrom(src *ExtraSettings) {
 	e.FlowENCollectionEnabled = src.FlowENCollectionEnabled
 	e.FlowDnsCollectionEnabled = src.FlowDnsCollectionEnabled
 	e.UserEmailMappingEnabled = src.UserEmailMappingEnabled
+	e.FlowLog = src.FlowLog.Copy() // [custom] flow logging
 }
