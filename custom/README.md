@@ -18,16 +18,15 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/server/proxy_pool.go` | Pool check for manual IP changes (new file) |
 | `management/internals/modules/peers/manager.go`, `management/server/peer.go`, `management/server/account.go` | Hook lines marked `[custom] ... proxy peer` (2 + 2 + 4) and the `proxypool` import, see "Rebase notes" |
 | `…/proxypool/proxypool_test.go`, `…/peers/proxy_peer_ip_test.go`, `management/server/proxy_peer_ip_test.go` | Tests (new files) |
-| `management/internals/custom/flowlog/` | Flow logging: settings persistence, FlowConfig + per-peer tokens, flow receiver (`flow.FlowService`), `flows.db`, traffic events / topology API, tests (new package; branch `flow-trial`) |
-| `management/internals/server/custom_flow.go`, `management/server/types/custom_flow_settings.go` | Server wiring and the `FlowLogSettings` type (new files; branch `flow-trial`) |
-| `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go`, `management/internals/server/server.go`, `modules.go`, `management/server/settings/manager.go`, `management/server/types/settings.go`, `management/server/http/handlers/accounts/accounts_handler.go` | Hook lines marked `[custom] flow logging`, see "Flow logging" (branch `flow-trial`) |
-| `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated (branch `flow-trial`) |
-| `custom/flowreceiver/` | `flowrx`, the standalone receiver of the trial – separate Go module, not part of the server image; superseded by `flowlog`, removed after the switch (branch `flow-trial`) |
+| `management/internals/custom/flowlog/` | Flow logging: settings persistence, FlowConfig + per-peer tokens, flow receiver (`flow.FlowService`), `flows.db`, traffic events / topology API, tests (new package) |
+| `management/internals/server/custom_flow.go`, `management/server/types/custom_flow_settings.go` | Server wiring and the `FlowLogSettings` type (new files) |
+| `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go`, `management/internals/server/server.go`, `modules.go`, `management/server/settings/manager.go`, `management/server/types/settings.go`, `management/server/http/handlers/accounts/accounts_handler.go` | Hook lines marked `[custom] flow logging`, see "Flow logging" |
+| `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
 No protocol is changed; the API gains the endpoints and settings fields upstream's cloud has
-(branch `flow-trial`). The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
+The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
 `NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events). `git diff v<upstream version> custom`
 shows everything.
 
@@ -86,7 +85,7 @@ Serves the embedded IdP on http://localhost:8765 through the same code path as t
 (throwaway database, demo account), plus every template rendered with sample data under
 `/render/`. Templates are embedded at build time, so restart after editing.
 
-## Flow logging (branch `flow-trial`)
+## Flow logging
 
 Upstream clients report their connections ("network traffic events", `client/internal/netflow`)
 once management sends them a `FlowConfig`; self-hosted management never does, and it has no
