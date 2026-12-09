@@ -34,6 +34,8 @@ func RegisterEndpoints(router *mux.Router, svc *Service, perms permissions.Manag
 	h := &handlers{svc: svc, permissions: perms}
 	router.HandleFunc("/events/network-traffic", h.list).Methods("GET", "OPTIONS")
 	router.HandleFunc("/events/network-traffic/stream", h.stream).Methods("GET", "OPTIONS")
+	router.HandleFunc("/events/network-traffic/timeline", h.timeline).Methods("GET", "OPTIONS")
+	router.HandleFunc("/events/network-traffic/aggregate", h.aggregate).Methods("GET", "OPTIONS")
 	router.HandleFunc("/topology", h.topology).Methods("GET", "OPTIONS")
 }
 
