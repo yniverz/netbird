@@ -96,8 +96,7 @@ func TestProxyPeerPools_ManualAssignment(t *testing.T) {
 }
 
 func TestProxyPeerPools_RandomAllocationAvoidsPools(t *testing.T) {
-	manager, _, err := createManager(t)
-	require.NoError(t, err)
+	manager, _ := createManagerWithNetworkMapStore(t)
 	ctx := context.Background()
 
 	// A /24 pool in a /22 network: without the reservation a quarter of all new
