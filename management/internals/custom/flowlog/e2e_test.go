@@ -111,8 +111,7 @@ func TestEndToEnd(t *testing.T) {
 
 	env, err := ParseEnv(envFrom(map[string]string{"NB_FLOW_URL": flowURL, "NB_FLOW_GROUPS": "grp-reporting"}))
 	require.NoError(t, err)
-	gs, ok := st.(gormStore)
-	require.True(t, ok)
+	var gs gormStore = st
 	settings, err := NewSettingsManager(fakeInner{}, gs.GetDB(), env)
 	require.NoError(t, err)
 	setActive(settings)
