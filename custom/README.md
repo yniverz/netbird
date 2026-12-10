@@ -22,6 +22,8 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/internals/server/custom_flow.go`, `management/server/types/custom_flow_settings.go` | Server wiring and the `FlowLogSettings` type (new files) |
 | `management/internals/shared/grpc/conversion.go`, `token_mgr.go`, `components_envelope_response.go`, `management/internals/server/server.go`, `modules.go`, `management/server/settings/manager.go`, `management/server/types/settings.go`, `management/server/http/handlers/accounts/accounts_handler.go` | Hook lines marked `[custom] flow logging`, see "Flow logging" |
 | `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated |
+| `management/internals/custom/proxyinstances/`, `management/internals/server/custom_proxyinstances.go` | `GET /api/proxy-instances`: the reverse-proxy instances by their embedded peers – cluster, NetBird address, the host's network addresses, connection state (read-only, needs read on services; new files) |
+| `management/internals/server/server.go` | One hook line marked `[custom] proxy instances` |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
