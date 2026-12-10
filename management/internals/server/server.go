@@ -147,6 +147,7 @@ func NewServer(cfg *Config) *BaseServer {
 	stopProfiling := profiling.Start(applicationName)
 	s.OnStop(stopProfiling)
 	s.registerCustomFlowLogging() // [custom] flow logging
+	s.registerCustomProxyInstances() // [custom] proxy instances
 
 	return s
 }
