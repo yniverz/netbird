@@ -29,7 +29,7 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/internals/modules/zones/records/manager/manager.go`, `management/internals/modules/zones/manager/manager.go` | Refusal of records / zones under a reserved proxy DNS name: one check + import each, marked `[custom] private service alias` |
 | `…/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `…/proxydnsnames_test.go`, `…/records/manager/custom_proxydnsnames_test.go` | Tests (new files; expectations in `networkmapcompute_test.go`, `account_private_zones_test.go`, `account_private_netmap_test.go` adapted, marked `[custom]`) |
 | `management/server/idp/custom_extra_clients.go`, `idp/dex/custom_extra_clients.go` | Extra OIDC clients of the embedded IdP from `NB_IDP_EXTRA_CLIENTS_FILE` (other apps sign in with NetBird accounts), removal of clients dropped from that file – see "Extra OIDC clients" (new files) |
-| `management/server/idp/embedded.go`, `management/cmd/admin/admin.go`, `idp/dex/provider.go` | Hook lines marked `[custom] extra OIDC clients` (5 + 1 + 2; `grep -rn "\[custom\] extra OIDC" --include=*.go . | grep -v _test | grep -v custom_extra_clients.go` = 8 hits) |
+| `management/server/idp/embedded.go`, `management/cmd/admin/admin.go`, `idp/dex/provider.go` | Hook lines marked `[custom] extra OIDC clients` (5 + 1 + 2 = 8 lines, see "Extra OIDC clients") |
 | `…/custom_extra_clients_test.go` (both packages) | Tests (new files) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
@@ -143,6 +143,8 @@ a client of their own from a JSON file named by `NB_IDP_EXTRA_CLIENTS_FILE` on t
   client removed from the file is **deleted** then. Deletion covers every stored confidential
   client that is not configured – NetBird's own clients are public, so only clients from this
   file can be confidential.
+- Rebase check: `grep -rn "\[custom\] extra OIDC" --include=*.go . | grep -v _test | grep -v custom_extra_clients.go`
+  must show 8 lines; the tests in `idp/dex` and `management/server/idp` fail when a hook is missing.
 - Who may sign in is up to the application (e.g. PVE realm with `autocreate 0` and users created
   by hand): every NetBird account can authenticate against an extra client.
 
