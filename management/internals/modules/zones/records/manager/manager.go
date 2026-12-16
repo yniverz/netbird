@@ -15,6 +15,7 @@ import (
 	"github.com/netbirdio/netbird/management/server/permissions/operations"
 	"github.com/netbirdio/netbird/management/server/store"
 	"github.com/netbirdio/netbird/management/server/types"
+	"github.com/netbirdio/netbird/shared/management/proxydnsnames" // [custom] private service alias
 	"github.com/netbirdio/netbird/shared/management/status"
 )
 
@@ -240,6 +241,9 @@ func (m *managerImpl) DeleteRecord(ctx context.Context, accountID, userID, zoneI
 
 // validateRecordConflicts checks for duplicate records and CNAME conflicts
 func validateRecordConflicts(ctx context.Context, transaction store.Store, zone *zones.Zone, record *records.Record) error {
+	if err := proxydnsnames.Get().CheckRecordName(record.Name); err != nil { // [custom] private service alias
+		return status.Errorf(status.InvalidArgument, "%v", err)
+	}
 	if record.Name != zone.Domain && !strings.HasSuffix(record.Name, "."+zone.Domain) {
 		return status.Errorf(status.InvalidArgument, "record name does not belong to zone")
 	}

@@ -91,3 +91,38 @@ func TestPrivateAlias_CNAMEToTargetAnswersConsistently(t *testing.T) {
 	require.NotEmpty(t, other.Answer)
 	assert.Equal(t, "host.mesh.example.net.", other.Answer[0].(*dns.CNAME).Target)
 }
+
+// A configured cluster name arrives as a zone of its own; even a wildcard in
+// the zone above it must not answer its AAAA.
+func TestPrivateAlias_ConfiguredClusterNameAnswersConsistently(t *testing.T) {
+	const target = "stg0.proxy.mesh.example.net."
+	r := NewResolver()
+	r.Update(append(privateAliasUserZones(),
+		nbdns.CustomZone{Domain: "example.net.", NonAuthoritative: true, Records: []nbdns.SimpleRecord{
+			{Name: "*.mesh.example.net.", Type: int(dns.TypeCNAME), Class: nbdns.DefaultClass, TTL: 300, RData: "host.mesh.example.net."},
+		}},
+		nbdns.CustomZone{Domain: "example.com.", NonAuthoritative: true, SearchDomainDisabled: true, Records: []nbdns.SimpleRecord{
+			{Name: "svc.example.com.", Type: int(dns.TypeCNAME), Class: nbdns.DefaultClass, TTL: 5, RData: target},
+		}},
+		nbdns.CustomZone{Domain: target, NonAuthoritative: true, SearchDomainDisabled: true, Records: []nbdns.SimpleRecord{
+			{Name: target, Type: int(dns.TypeA), Class: nbdns.DefaultClass, TTL: 5, RData: "100.90.0.5"},
+		}},
+	))
+
+	a := privateAliasQuery(t, r, "svc.example.com.", dns.TypeA)
+	require.Len(t, a.Answer, 2)
+	assert.Equal(t, target, a.Answer[0].(*dns.CNAME).Target)
+	assert.Equal(t, "100.90.0.5", a.Answer[1].(*dns.A).A.String())
+
+	aaaa := privateAliasQuery(t, r, "svc.example.com.", dns.TypeAAAA)
+	assert.Equal(t, dns.RcodeSuccess, aaaa.Rcode)
+	require.Len(t, aaaa.Answer, 1)
+	assert.Equal(t, target, aaaa.Answer[0].(*dns.CNAME).Target)
+
+	directAAAA := privateAliasQuery(t, r, target, dns.TypeAAAA)
+	assert.Equal(t, dns.RcodeSuccess, directAAAA.Rcode)
+	assert.Empty(t, directAAAA.Answer, "*.mesh.example.net is two labels up and must not answer")
+
+	https := privateAliasQuery(t, r, target, dns.TypeHTTPS)
+	assert.Empty(t, https.Answer, "other types end in NODATA too")
+}
