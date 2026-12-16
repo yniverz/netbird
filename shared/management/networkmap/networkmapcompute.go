@@ -127,7 +127,7 @@ func (nmd *NetworkMapData) GetPeerNetworkMapComponents(peerID string, peersCusto
 
 	peerGroups := nmd.GetPeerGroups(peerID)
 	components.AccountZones = nmd.appliedZones(peerGroups)
-	components.AccountZones = append(components.AccountZones, aliasPrivateServiceZones(nmd.privateServiceZones(peerGroups))...) // [custom] private service alias
+	components.AccountZones = append(components.AccountZones, nmd.aliasPrivateServiceZones(nmd.privateServiceZones(peerGroups))...) // [custom] private service alias
 
 	for _, nsGroup := range nmd.NameServerGroups {
 		if nsGroup != nil && nsGroup.Enabled {

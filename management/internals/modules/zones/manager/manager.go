@@ -14,6 +14,7 @@ import (
 	"github.com/netbirdio/netbird/management/server/permissions/operations"
 	"github.com/netbirdio/netbird/management/server/store"
 	"github.com/netbirdio/netbird/management/server/types"
+	"github.com/netbirdio/netbird/shared/management/proxydnsnames" // [custom] private service alias
 	"github.com/netbirdio/netbird/shared/management/status"
 )
 
@@ -252,6 +253,9 @@ func (m *managerImpl) DeleteZone(ctx context.Context, accountID, userID, zoneID 
 }
 
 func (m *managerImpl) validateZoneDomainConflict(ctx context.Context, accountID, domain string) error {
+	if err := proxydnsnames.Get().CheckRecordName(domain); err != nil { // [custom] private service alias
+		return status.Errorf(status.InvalidArgument, "%v", err)
+	}
 	if m.dnsDomain != "" && m.dnsDomain == domain {
 		return status.Errorf(status.InvalidArgument, "zone domain %s conflicts with peer DNS domain", domain)
 	}

@@ -24,16 +24,17 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated |
 | `management/internals/custom/proxyinstances/`, `management/internals/server/custom_proxyinstances.go` | `GET /api/proxy-instances`: the reverse-proxy instances by their embedded peers – cluster, NetBird address, the host's network addresses, connection state (read-only, needs read on services; new files) |
 | `management/internals/server/server.go` | One hook line marked `[custom] proxy instances` |
-| `shared/management/networkmap/custom_private_alias.go` | Private services' DNS: each service name is a CNAME to one synthesised target per proxy address set (`<hash>.nb-proxy.<apex>`), only the target has the A records – see "Private service DNS" (new file) |
+| `shared/management/networkmap/custom_private_alias.go`, `shared/management/proxydnsnames/` | Private services' DNS: each service name is a CNAME to its proxy cluster's DNS name (`NB_PROXY_DNS_NAMES`, else generated `<hash>.nb-proxy.<apex>`), only that name has the A records; configured names are reserved for records and zones – see "Private service DNS" (new files) |
 | `shared/management/networkmap/networkmapcompute.go` | One hook line marked `[custom] private service alias` |
-| `shared/management/networkmap/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `networkmapcompute_test.go` | Tests (new files; one expectation in the upstream test adapted, marked `[custom]`) |
+| `management/internals/modules/zones/records/manager/manager.go`, `management/internals/modules/zones/manager/manager.go` | Refusal of records / zones under a reserved proxy DNS name: one check + import each, marked `[custom] private service alias` |
+| `…/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `…/proxydnsnames_test.go`, `…/records/manager/custom_proxydnsnames_test.go` | Tests (new files; expectations in `networkmapcompute_test.go`, `account_private_zones_test.go`, `account_private_netmap_test.go` adapted, marked `[custom]`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
 No protocol is changed; the API gains the endpoints and settings fields upstream's cloud has
 The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
 `NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events);
-private services' DNS answers are always rewritten (see "Private service DNS"). `git diff v<upstream version> custom`
+private services' DNS answers are always rewritten; `NB_PROXY_DNS_NAMES` only names the target (see "Private service DNS"). `git diff v<upstream version> custom`
 shows everything.
 
 ## Reverse-proxy peer address pools
@@ -76,7 +77,7 @@ address`, `is used by peer ...; give that peer another address`.
 ## Private service DNS
 
 Upstream answers a private ("NetBird only") service name with A records in a non-authoritative
-zone. Questions of other types (AAAA) fall through the client's local resolver, whose CNAME
+zone. Questions of other types (AAAA, HTTPS) fall through the client's local resolver, whose CNAME
 fallback applies the apex's wildcard without checking that the name exists. With a user zone
 `*.<apex>` CNAME (or anything else answering the name), A pointed at the proxy peer while AAAA
 returned that CNAME; macOS and iOS ask both and follow the CNAME, reach a host that is not the
@@ -84,12 +85,28 @@ proxy peer and get the proxy's 404. The proxy only listens on its IPv4 overlay a
 AAAA record is no fix.
 
 The fork rewrites each peer's private-service zones just before they are sent: the service name
-becomes a CNAME to `<10 hex of the address set>.nb-proxy.<apex>`, which carries the A records
-(TTL unchanged, 5 s). Every question for the service name now hits the exact CNAME; AAAA ends in
-NODATA. The target is two labels below the apex: the client's fallback swaps the first label for
-`*`, so one label below the apex `*.<apex>` would answer the target's own AAAA (macOS asks for it). Other names under the apex keep the user zone's records and wildcard. Works with every
-client version (server-side only). The real bug sits in the client (`lookupCNAMEChain`, RFC 4592
-§2.2.1); once upstream fixes it there this rewrite can go.
+becomes a CNAME to its **proxy cluster's DNS name**, which carries one A record per connected
+proxy peer of the cluster (TTL unchanged, 5 s). Every question for the service name hits the exact
+CNAME; AAAA and other types end in NODATA. Other names under the apex keep the user zone's records
+and wildcard. Works with every client version (server-side only).
+
+```
+NB_PROXY_DNS_NAMES=<cluster>=<name>[,<cluster>=<name>...]     # on netbird-server, e.g.
+NB_PROXY_DNS_NAMES=stg0.proxy.example.com=stg0.proxy.mesh.example.net
+```
+
+- A configured name is sent to the allowed peers as a **zone of its own** (non-authoritative), so
+  clients ask NetBird for it even when no other zone covers it. Pick a name that does not exist in
+  public DNS (it would be shadowed for those peers) and that sits **at least two labels below any
+  zone with a wildcard**: the client's fallback swaps the first label for `*`.
+- Configured names are **reserved**: creating a DNS record with that name, or the wildcard one label
+  above it (`*.<parent>`), or a zone with that domain is refused with a message naming the cluster.
+- A cluster without an entry (or an invalid entry – logged at start, then ignored) gets a generated
+  name `<10 hex of the address set>.nb-proxy.<apex>` inside the service's zone.
+- Several instances of a cluster: one A record per connected instance under the one name.
+
+The real bug sits in the client (`lookupCNAMEChain`, RFC 4592 §2.2.1); once upstream fixes it there
+this rewrite could go (the readable cluster names are worth keeping anyway).
 
 ## License
 
