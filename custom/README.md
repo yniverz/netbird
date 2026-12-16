@@ -24,12 +24,16 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated |
 | `management/internals/custom/proxyinstances/`, `management/internals/server/custom_proxyinstances.go` | `GET /api/proxy-instances`: the reverse-proxy instances by their embedded peers – cluster, NetBird address, the host's network addresses, connection state (read-only, needs read on services; new files) |
 | `management/internals/server/server.go` | One hook line marked `[custom] proxy instances` |
+| `shared/management/networkmap/custom_private_alias.go` | Private services' DNS: each service name is a CNAME to one synthesised target per proxy address set (`nb-proxy-<hash>.<apex>`), only the target has the A records – see "Private service DNS" (new file) |
+| `shared/management/networkmap/networkmapcompute.go` | One hook line marked `[custom] private service alias` |
+| `shared/management/networkmap/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `networkmapcompute_test.go` | Tests (new files; one expectation in the upstream test adapted, marked `[custom]`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
 No protocol is changed; the API gains the endpoints and settings fields upstream's cloud has
 The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
-`NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events). `git diff v<upstream version> custom`
+`NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events);
+private services' DNS answers are always rewritten (see "Private service DNS"). `git diff v<upstream version> custom`
 shows everything.
 
 ## Reverse-proxy peer address pools
@@ -68,6 +72,23 @@ until moved (the server logs a warning for each when a proxy looks for a free ad
 Unset, the server behaves exactly like upstream. Server log lines: `overlay address pool ...
 reserved` (startup), `moved from ... to ... (pool ...)`, `pool ... is full`, `keeps a random
 address`, `is used by peer ...; give that peer another address`.
+
+## Private service DNS
+
+Upstream answers a private ("NetBird only") service name with A records in a non-authoritative
+zone. Questions of other types (AAAA) fall through the client's local resolver, whose CNAME
+fallback applies the apex's wildcard without checking that the name exists. With a user zone
+`*.<apex>` CNAME (or anything else answering the name), A pointed at the proxy peer while AAAA
+returned that CNAME; macOS and iOS ask both and follow the CNAME, reach a host that is not the
+proxy peer and get the proxy's 404. The proxy only listens on its IPv4 overlay address, so an
+AAAA record is no fix.
+
+The fork rewrites each peer's private-service zones just before they are sent: the service name
+becomes a CNAME to `nb-proxy-<10 hex of the address set>.<apex>`, which carries the A records
+(TTL unchanged, 5 s). Every question for the service name now hits the exact CNAME; AAAA ends in
+NODATA. Other names under the apex keep the user zone's records and wildcard. Works with every
+client version (server-side only). The real bug sits in the client (`lookupCNAMEChain`, RFC 4592
+§2.2.1); once upstream fixes it there this rewrite can go.
 
 ## License
 

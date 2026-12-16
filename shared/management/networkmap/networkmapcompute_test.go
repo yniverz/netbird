@@ -1159,11 +1159,17 @@ func TestGetPeerNetworkMapComponents_AccountZones(t *testing.T) {
 
 		require.Len(t, c.AccountZones, 2)
 		assert.Equal(t, appliedZone, c.AccountZones[0])
+		// [custom] private service alias: names become CNAMEs to one shared target
+		aliasTarget := networkmap.PrivateAliasTarget([]nmdata.SimpleRecord{rec("")}, "svc.example.com.")
+		alias := func(name string) nmdata.SimpleRecord {
+			return nmdata.SimpleRecord{Name: name, Type: int(dns.TypeCNAME), Class: "IN", RData: aliasTarget}
+		}
+		targetRec := rec(aliasTarget)
 		assert.Equal(t, nmdata.CustomZone{
 			Domain:               "svc.example.com",
 			SearchDomainDisabled: true,
 			NonAuthoritative:     true,
-			Records:              []nmdata.SimpleRecord{rec("svc-1"), rec("svc-2")},
+			Records:              []nmdata.SimpleRecord{alias("svc-1"), targetRec, alias("svc-2")},
 		}, c.AccountZones[1], "same-apex private service candidates must merge, flags from the first")
 	})
 
