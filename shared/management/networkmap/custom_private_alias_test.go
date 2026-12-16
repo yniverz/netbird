@@ -32,7 +32,7 @@ func TestAliasPrivateServiceZone_ServicesOfOneProxyShareOneTarget(t *testing.T) 
 	single := privateAliasTarget([]nmdata.SimpleRecord{a("", "100.90.0.5")}, "example.com.")
 	pair := privateAliasTarget([]nmdata.SimpleRecord{a("", "100.90.0.6"), a("", "100.90.0.5")}, "example.com.")
 	require.NotEqual(t, single, pair)
-	assert.Regexp(t, `^nb-proxy-[0-9a-f]{10}\.example\.com\.$`, single)
+	assert.Regexp(t, `^[0-9a-f]{10}\.nb-proxy\.example\.com\.$`, single)
 
 	cname := func(name, target string) nmdata.SimpleRecord {
 		return nmdata.SimpleRecord{Name: name, Type: int(dns.TypeCNAME), Class: "IN", TTL: 5, RData: target}

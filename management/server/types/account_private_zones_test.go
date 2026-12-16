@@ -206,7 +206,7 @@ func TestPrivateZone_GetPeerNetworkMapFromComponents_ShipsSynthZone(t *testing.T
 	assert.Equal(t, "myapp.eu.proxy.netbird.io.", alias.Name, "alias name is the service FQDN")
 	assert.Equal(t, int(dns.TypeCNAME), alias.Type)
 	assert.Equal(t, alias.RData, rec.Name, "the A record sits on the alias target")
-	assert.Regexp(t, `^nb-proxy-[0-9a-f]{10}\.eu\.proxy\.netbird\.io\.$`, rec.Name)
+	assert.Regexp(t, `^[0-9a-f]{10}\.nb-proxy\.eu\.proxy\.netbird\.io\.$`, rec.Name)
 	assert.Equal(t, "100.64.0.99", rec.RData, "record points at the embedded proxy peer's tunnel IP")
 }
 

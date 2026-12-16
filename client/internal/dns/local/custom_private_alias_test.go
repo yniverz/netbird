@@ -56,7 +56,7 @@ func TestPrivateAlias_AOnlyRecordLeaksWildcardOnAAAA(t *testing.T) {
 }
 
 func TestPrivateAlias_CNAMEToTargetAnswersConsistently(t *testing.T) {
-	const target = "nb-proxy-0123456789.example.com."
+	const target = "0123456789.nb-proxy.example.com."
 	r := NewResolver()
 	r.Update(append(privateAliasUserZones(), nbdns.CustomZone{
 		Domain: "example.com.", NonAuthoritative: true, SearchDomainDisabled: true,
@@ -80,6 +80,11 @@ func TestPrivateAlias_CNAMEToTargetAnswersConsistently(t *testing.T) {
 	direct := privateAliasQuery(t, r, target, dns.TypeA)
 	require.Len(t, direct.Answer, 1)
 	assert.Equal(t, "100.90.0.5", direct.Answer[0].(*dns.A).A.String())
+
+	// macOS also asks for the target's AAAA itself: NODATA, not the wildcard
+	directAAAA := privateAliasQuery(t, r, target, dns.TypeAAAA)
+	assert.Equal(t, dns.RcodeSuccess, directAAAA.Rcode)
+	assert.Empty(t, directAAAA.Answer, "target AAAA must not fall into the apex wildcard")
 
 	// other names under the apex still get the user zone's wildcard
 	other := privateAliasQuery(t, r, "other.example.com.", dns.TypeA)
