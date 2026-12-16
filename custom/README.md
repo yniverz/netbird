@@ -24,7 +24,7 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `shared/management/http/api/openapi.yml`, `types.gen.go` | Flow settings fields in `AccountExtraSettings`, `GET /api/events/network-traffic/stream`, `GET /api/topology`; `network-traffic` no longer marked cloud-only; types regenerated |
 | `management/internals/custom/proxyinstances/`, `management/internals/server/custom_proxyinstances.go` | `GET /api/proxy-instances`: the reverse-proxy instances by their embedded peers – cluster, NetBird address, the host's network addresses, connection state (read-only, needs read on services; new files) |
 | `management/internals/server/server.go` | One hook line marked `[custom] proxy instances` |
-| `shared/management/networkmap/custom_private_alias.go` | Private services' DNS: each service name is a CNAME to one synthesised target per proxy address set (`nb-proxy-<hash>.<apex>`), only the target has the A records – see "Private service DNS" (new file) |
+| `shared/management/networkmap/custom_private_alias.go` | Private services' DNS: each service name is a CNAME to one synthesised target per proxy address set (`<hash>.nb-proxy.<apex>`), only the target has the A records – see "Private service DNS" (new file) |
 | `shared/management/networkmap/networkmapcompute.go` | One hook line marked `[custom] private service alias` |
 | `shared/management/networkmap/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `networkmapcompute_test.go` | Tests (new files; one expectation in the upstream test adapted, marked `[custom]`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
@@ -84,9 +84,10 @@ proxy peer and get the proxy's 404. The proxy only listens on its IPv4 overlay a
 AAAA record is no fix.
 
 The fork rewrites each peer's private-service zones just before they are sent: the service name
-becomes a CNAME to `nb-proxy-<10 hex of the address set>.<apex>`, which carries the A records
+becomes a CNAME to `<10 hex of the address set>.nb-proxy.<apex>`, which carries the A records
 (TTL unchanged, 5 s). Every question for the service name now hits the exact CNAME; AAAA ends in
-NODATA. Other names under the apex keep the user zone's records and wildcard. Works with every
+NODATA. The target is two labels below the apex: the client's fallback swaps the first label for
+`*`, so one label below the apex `*.<apex>` would answer the target's own AAAA (macOS asks for it). Other names under the apex keep the user zone's records and wildcard. Works with every
 client version (server-side only). The real bug sits in the client (`lookupCNAMEChain`, RFC 4592
 §2.2.1); once upstream fixes it there this rewrite can go.
 

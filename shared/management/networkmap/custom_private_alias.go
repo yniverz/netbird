@@ -27,10 +27,12 @@ import (
 	"github.com/netbirdio/netbird/shared/management/networkmap/nmdata"
 )
 
-// privateAliasLabelPrefix starts the synthesised target label. The target sits
-// under the zone apex, so a client that queries it directly still lands in the
-// same local zone.
-const privateAliasLabelPrefix = "nb-proxy-"
+// privateAliasParentLabel is the label between the target's hash and the apex.
+// The target sits under the zone apex, so a client that queries it directly
+// still lands in the same local zone; it sits two labels down because the
+// client's CNAME fallback swaps the first label for `*`: one label below the
+// apex a user wildcard `*.<apex>` would answer the target's AAAA again.
+const privateAliasParentLabel = "nb-proxy"
 
 // aliasPrivateServiceZones applies aliasPrivateServiceZone to every zone.
 func aliasPrivateServiceZones(zones []nmdata.CustomZone) []nmdata.CustomZone {
@@ -121,5 +123,5 @@ func privateAliasTarget(addrs []nmdata.SimpleRecord, apex string) string {
 	slices.Sort(parts)
 	parts = slices.Compact(parts)
 	sum := sha256.Sum256([]byte(strings.Join(parts, ",")))
-	return privateAliasLabelPrefix + hex.EncodeToString(sum[:5]) + "." + apex
+	return hex.EncodeToString(sum[:5]) + "." + privateAliasParentLabel + "." + apex
 }
