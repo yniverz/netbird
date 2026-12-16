@@ -192,6 +192,33 @@ document.querySelectorAll('.btn, .primary, .back').forEach(el => el.addEventList
   const r = el.getBoundingClientRect();
   if (window.ripple) ripple(r.left + r.width/2, r.top + r.height/2);
 }));
+
+/* ---------- Send a form only once ----------
+   A second click or Enter would post the same one-time code or the same
+   request again; the second post then fails and the sign-in has to start
+   over. The first submit wins, every later one on the page is dropped and
+   the buttons go disabled (after the submit event, so the browser still
+   builds the form data). If no answer comes within 15 s the buttons work
+   again, and a page restored from the back/forward cache starts fresh. */
+(() => {
+  let sent = false, timer = 0;
+  const buttons = () => document.querySelectorAll('form button[type=submit], form input[type=submit]');
+  const reset = () => {
+    sent = false; clearTimeout(timer);
+    buttons().forEach(b => { b.disabled = false; b.removeAttribute('aria-busy'); });
+  };
+  document.addEventListener('submit', e => {
+    if (sent) { e.preventDefault(); return; }
+    sent = true;
+    const own = e.submitter || e.target.querySelector('[type=submit]');
+    setTimeout(() => buttons().forEach(b => {
+      b.disabled = true;
+      if (b === own) b.setAttribute('aria-busy', 'true');
+    }), 0);
+    timer = setTimeout(reset, 15000);
+  }, true);
+  window.addEventListener('pageshow', e => { if (e.persisted) reset(); });
+})();
 </script>
 </body>
 </html>
