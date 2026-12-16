@@ -215,6 +215,12 @@ func (c *EmbeddedIdPConfig) ToYAMLConfig() (*dex.YAMLConfig, error) {
 		StaticConnectors: c.StaticConnectors,
 	}
 
+	extraClients, err := LoadExtraClients() // [custom] extra OIDC clients
+	if err != nil {                         // [custom] extra OIDC clients
+		return nil, err // [custom] extra OIDC clients
+	}
+	cfg.StaticClients = append(cfg.StaticClients, extraClients...) // [custom] extra OIDC clients
+
 	// Always initialize MFA providers and sessions so TOTP can be toggled at runtime.
 	// MFAChain on clients is NOT set here — it's synced from the DB setting on startup.
 	if err := configureMFA(cfg, c.MfaSessionMaxLifetime, c.MfaSessionIdleTimeout, c.MfaSessionRememberMe, c.SessionCookieEncryptionKey); err != nil {
@@ -808,10 +814,10 @@ func (m *EmbeddedIdPManager) SetMFAEnabled(ctx context.Context, enabled bool) er
 	if enabled {
 		mfaChain = []string{DefaultTOTPAuthenticatorID}
 	}
-	if err := m.provider.SetClientsMFAChain(ctx, []string{
+	if err := m.provider.SetClientsMFAChain(ctx, append([]string{
 		StaticClientCLI,
 		StaticClientDashboard,
-	}, mfaChain); err != nil {
+	}, ExtraClientIDs()...), mfaChain); err != nil { // [custom] extra OIDC clients
 		return fmt.Errorf("failed to set MFA enabled=%v: %w", enabled, err)
 	}
 	m.mfaEnabled = enabled

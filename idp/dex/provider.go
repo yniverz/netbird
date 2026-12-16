@@ -240,6 +240,9 @@ func initializeStorage(ctx context.Context, stor storage.Storage, cfg *YAMLConfi
 	if err := ensureStaticClients(ctx, stor, cfg.StaticClients); err != nil {
 		return err
 	}
+	if err := pruneConfidentialClients(ctx, stor, cfg.StaticClients); err != nil { // [custom] extra OIDC clients
+		return err
+	}
 	return ensureStaticConnectors(ctx, stor, cfg.StaticConnectors)
 }
 
@@ -288,6 +291,7 @@ func ensureStaticClients(ctx context.Context, stor storage.Storage, clients []st
 			old.Public = client.Public
 			old.PostLogoutRedirectURIs = client.PostLogoutRedirectURIs
 			old.MFAChain = client.MFAChain
+			old.Secret = client.Secret // [custom] extra OIDC clients (secret rotation)
 			return old, nil
 		}); err != nil {
 			return fmt.Errorf("failed to update client %s: %w", client.ID, err)

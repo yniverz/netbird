@@ -28,11 +28,14 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `shared/management/networkmap/networkmapcompute.go` | One hook line marked `[custom] private service alias` |
 | `management/internals/modules/zones/records/manager/manager.go`, `management/internals/modules/zones/manager/manager.go` | Refusal of records / zones under a reserved proxy DNS name: one check + import each, marked `[custom] private service alias` |
 | `…/custom_private_alias*_test.go`, `client/internal/dns/local/custom_private_alias_test.go`, `…/proxydnsnames_test.go`, `…/records/manager/custom_proxydnsnames_test.go` | Tests (new files; expectations in `networkmapcompute_test.go`, `account_private_zones_test.go`, `account_private_netmap_test.go` adapted, marked `[custom]`) |
+| `management/server/idp/custom_extra_clients.go`, `idp/dex/custom_extra_clients.go` | Extra OIDC clients of the embedded IdP from `NB_IDP_EXTRA_CLIENTS_FILE` (other apps sign in with NetBird accounts), removal of clients dropped from that file – see "Extra OIDC clients" (new files) |
+| `management/server/idp/embedded.go`, `management/cmd/admin/admin.go`, `idp/dex/provider.go` | Hook lines marked `[custom] extra OIDC clients` (5 + 1 + 2; `grep -rn "\[custom\] extra OIDC" --include=*.go . | grep -v _test | grep -v custom_extra_clients.go` = 8 hits) |
+| `…/custom_extra_clients_test.go` (both packages) | Tests (new files) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
 No protocol is changed; the API gains the endpoints and settings fields upstream's cloud has
-The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS` and
+The behaviour changes are opt-in: without `NB_PROXY_PEER_IPS`, `NB_IDP_EXTRA_CLIENTS_FILE` and
 `NB_FLOW_URL` the server behaves like upstream (the traffic events endpoints answer, with no events);
 private services' DNS answers are always rewritten; `NB_PROXY_DNS_NAMES` only names the target (see "Private service DNS"). `git diff v<upstream version> custom`
 shows everything.
@@ -107,6 +110,41 @@ NB_PROXY_DNS_NAMES=stg0.proxy.example.com=stg0.proxy.mesh.example.net
 
 The real bug sits in the client (`lookupCNAMEChain`, RFC 4592 §2.2.1); once upstream fixes it there
 this rewrite could go (the readable cluster names are worth keeping anyway).
+
+## Extra OIDC clients
+
+The embedded IdP only knows NetBird's own clients (dashboard, CLI). Other applications that
+should sign people in with their NetBird account – for example a Proxmox VE OpenID realm – get
+a client of their own from a JSON file named by `NB_IDP_EXTRA_CLIENTS_FILE` on the
+**netbird-server** container:
+
+```json
+[
+  {
+    "id": "pve",
+    "name": "Proxmox VE",
+    "secret": "<at least 32 random characters>",
+    "redirectURIs": ["https://pve.example.com/callback"]
+  }
+]
+```
+
+- Extra clients are **confidential**: the application must send the secret. The file must not be
+  readable by others (mode 0600 or 0640), else the server does not start; any other invalid
+  entry (id, secret shorter than 32, redirect URI that is not absolute `https`, unknown field)
+  stops it too.
+- They follow the account's **MFA** setting like the dashboard and CLI (same hook as
+  `SetMFAEnabled`, also applied at startup).
+- They are **never an audience of the management API**: `GetClientIDs` stays dashboard + CLI, so
+  a token issued to an extra client cannot be used against NetBird.
+- Sign-in sessions are shared between clients (upstream default `ssoSharedWithDefault: all`), so
+  someone signed in to the dashboard is not asked again (MFA still applies per the client).
+- The file is read at startup: a changed secret or redirect URI is applied at the next start, a
+  client removed from the file is **deleted** then. Deletion covers every stored confidential
+  client that is not configured – NetBird's own clients are public, so only clients from this
+  file can be confidential.
+- Who may sign in is up to the application (e.g. PVE realm with `autocreate 0` and users created
+  by hand): every NetBird account can authenticate against an extra client.
 
 ## License
 
@@ -226,7 +264,8 @@ The binary reports the plain upstream version. The image is a drop-in replacemen
 git fetch upstream --tags
 git rebase --onto v0.84.1 v0.84.0 custom     # old base -> new base
                                               # conflicts: only the [custom] hook lines can collide (see below)
-go test ./idp/dex/                            # templates still load
+go test ./idp/dex/                            # templates still load, extra OIDC clients
+go test ./management/server/idp/              # extra OIDC clients
 go test ./management/internals/modules/peers/... \
   && go test -run ProxyPeerPools ./management/server/   # proxy peer address pools
 go run ./custom/preview                       # look at the pages
