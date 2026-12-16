@@ -30,10 +30,13 @@ func TestPrivateService_NetworkMap_UserPeer_AndProxyPeer(t *testing.T) {
 
 		zone, ok := findCustomZone(nm.DNSConfig.CustomZones, "eu.proxy.netbird.io")
 		require.True(t, ok)
-		require.Len(t, zone.Records, 1)
+		// [custom] private service alias: CNAME to a target that carries the A record
+		require.Len(t, zone.Records, 2)
 		assert.Equal(t, "myapp.eu.proxy.netbird.io.", zone.Records[0].Name)
-		assert.Equal(t, int(dns.TypeA), zone.Records[0].Type)
-		assert.Equal(t, "100.64.0.99", zone.Records[0].RData)
+		assert.Equal(t, int(dns.TypeCNAME), zone.Records[0].Type)
+		assert.Equal(t, zone.Records[0].RData, zone.Records[1].Name)
+		assert.Equal(t, int(dns.TypeA), zone.Records[1].Type)
+		assert.Equal(t, "100.64.0.99", zone.Records[1].RData)
 
 		assert.Contains(t, netmapPeerIDs(nm.Peers), "proxy-peer")
 		assertPrivateServiceFirewallRules(t, nm.FirewallRules, "100.64.0.99", FirewallRuleDirectionOUT)

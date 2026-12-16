@@ -199,9 +199,14 @@ func TestPrivateZone_GetPeerNetworkMapFromComponents_ShipsSynthZone(t *testing.T
 
 	zone, ok := findCustomZone(nm.DNSConfig.CustomZones, "eu.proxy.netbird.io")
 	require.True(t, ok, "shipped CustomZones must include the synth zone for the cluster")
-	require.Len(t, zone.Records, 1, "exactly one record per private service per connected proxy peer")
-	rec := zone.Records[0]
-	assert.Equal(t, "myapp.eu.proxy.netbird.io.", rec.Name, "record name is the service FQDN")
+	// [custom] private service alias: the service FQDN is a CNAME to a target
+	// that carries one A record per connected proxy peer.
+	require.Len(t, zone.Records, 2, "CNAME for the service + one A record per connected proxy peer")
+	alias, rec := zone.Records[0], zone.Records[1]
+	assert.Equal(t, "myapp.eu.proxy.netbird.io.", alias.Name, "alias name is the service FQDN")
+	assert.Equal(t, int(dns.TypeCNAME), alias.Type)
+	assert.Equal(t, alias.RData, rec.Name, "the A record sits on the alias target")
+	assert.Regexp(t, `^nb-proxy-[0-9a-f]{10}\.eu\.proxy\.netbird\.io\.$`, rec.Name)
 	assert.Equal(t, "100.64.0.99", rec.RData, "record points at the embedded proxy peer's tunnel IP")
 }
 
