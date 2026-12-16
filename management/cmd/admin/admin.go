@@ -532,6 +532,7 @@ func setIDPClientsMFA(ctx context.Context, idpStorage storage.Storage, enabled b
 	}
 
 	clientIDs := []string{idp.StaticClientCLI, idp.StaticClientDashboard}
+	clientIDs = append(clientIDs, idp.ExtraClientIDs()...) // [custom] extra OIDC clients
 	if err := nbdex.SetClientsMFAChain(ctx, idpStorage, clientIDs, mfaChain); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return fmt.Errorf("embedded IdP client not found; start the management server once before toggling MFA: %w", err)
