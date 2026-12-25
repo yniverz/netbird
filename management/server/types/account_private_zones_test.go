@@ -181,7 +181,7 @@ func storePrivateServiceZones(t *testing.T, account *types.Account, peerID strin
 			zones = append(zones, z)
 		}
 	}
-	return zones
+	return resolvePrivateAliases(t, zones) // [custom] private service alias
 }
 
 // findCustomZone returns the CustomZone whose Domain equals the FQDN

@@ -264,16 +264,17 @@ The binary reports the plain upstream version. The image is a drop-in replacemen
 
 ```bash
 git fetch upstream --tags
-git rebase --onto v0.84.1 v0.84.0 custom     # old base -> new base
+git rebase --onto v0.86.0 v0.85.0 custom     # old base -> new base
                                               # conflicts: only the [custom] hook lines can collide (see below)
 go test ./idp/dex/                            # templates still load, extra OIDC clients
 go test ./management/server/idp/              # extra OIDC clients
 go test ./management/internals/modules/peers/... \
   && go test -run ProxyPeerPools ./management/server/   # proxy peer address pools
+go test ./management/server/types/ ./shared/management/networkmap/   # private service alias
 go run ./custom/preview                       # look at the pages
-git tag custom-0.84.1-1
+git tag custom-0.86.0-1
 git push --force-with-lease origin custom
-git push origin custom-0.84.1-1
+git push origin custom-0.86.0-1
 ```
 
 Rebase notes for the address pools: the hook lines sit next to upstream code that may move.
