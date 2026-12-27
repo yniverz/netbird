@@ -94,6 +94,7 @@ func TestSqlStore_GetAccount_ServiceTargetOptionsRoundtrip(t *testing.T) {
 						RequestTimeout:          30 * time.Second,
 						SessionIdleTimeout:      5 * time.Minute,
 						PathRewrite:             rpservice.PathRewritePreserve,
+						BackendPath:             "/app", // [custom] backend path
 						CustomHeaders:           map[string]string{"X-Foo": "bar"},
 						DirectUpstream:          true,
 						CaptureMaxRequestBytes:  1024,
@@ -126,6 +127,7 @@ func TestSqlStore_GetAccount_ServiceTargetOptionsRoundtrip(t *testing.T) {
 		assert.Equal(t, 30*time.Second, tg.Options.RequestTimeout, "options request timeout")
 		assert.Equal(t, 5*time.Minute, tg.Options.SessionIdleTimeout, "options session idle timeout")
 		assert.Equal(t, rpservice.PathRewritePreserve, tg.Options.PathRewrite, "options path rewrite")
+		assert.Equal(t, "/app", tg.Options.BackendPath, "options backend path") // [custom] backend path
 		assert.Equal(t, map[string]string{"X-Foo": "bar"}, tg.Options.CustomHeaders, "options custom headers")
 		assert.True(t, tg.Options.DirectUpstream, "options direct upstream")
 		assert.Equal(t, int64(1024), tg.Options.CaptureMaxRequestBytes, "options capture max request bytes")

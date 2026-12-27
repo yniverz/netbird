@@ -3256,6 +3256,10 @@ components:
           description: Controls how the request path is rewritten before forwarding to the backend. Default strips the matched prefix. "preserve" keeps the full original request path.
           enum: [preserve]
           example: "preserve"
+        backend_path:
+          type: string
+          description: Path on the backend that requests are placed under, e.g. "/app" forwards /page as /app/page. Joined after the matched prefix was handled according to path_rewrite. HTTP services only.
+          example: "/app"
         custom_headers:
           type: object
           description: Extra headers sent to the backend. Hop-by-hop and proxy-managed headers (Host, Connection, Transfer-Encoding, etc.) are rejected.

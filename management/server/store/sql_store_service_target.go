@@ -21,7 +21,8 @@ const targetSelectColumns = `id, account_id, service_id, path, host, port, proto
 	target_id, target_type, enabled, access_action, proxy_protocol,
 	skip_tls_verify, request_timeout, session_idle_timeout, path_rewrite, custom_headers,
 	direct_upstream, middlewares, capture_max_request_bytes, capture_max_response_bytes,
-	capture_content_types, agent_network, disable_access_log`
+	capture_content_types, agent_network, disable_access_log,
+	backend_path` // [custom] backend path
 
 func (s *SqlStore) getServiceTargets(ctx context.Context, serviceIDs []string) ([]*rpservice.Target, error) {
 	const targetsQuery = `SELECT ` + targetSelectColumns + ` FROM targets WHERE service_id = ANY($1)`
@@ -39,6 +40,7 @@ func scanTarget(row pgx.CollectableRow) (*rpservice.Target, error) {
 	var path sql.NullString
 	var accessAction sql.NullString
 	var pathRewrite sql.NullString
+	var backendPath sql.NullString // [custom] backend path
 	var proxyProtocol, skipTLSVerify, directUpstream, agentNetwork, disableAccessLog sql.NullBool
 	var requestTimeout, sessionIdleTimeout, captureMaxRequestBytes, captureMaxResponseBytes sql.NullInt64
 	var customHeaders, middlewares, captureContentTypes []byte
@@ -67,6 +69,7 @@ func scanTarget(row pgx.CollectableRow) (*rpservice.Target, error) {
 		&captureContentTypes,
 		&agentNetwork,
 		&disableAccessLog,
+		&backendPath, // [custom] backend path
 	)
 	if err != nil {
 		return nil, err
@@ -85,6 +88,7 @@ func scanTarget(row pgx.CollectableRow) (*rpservice.Target, error) {
 	t.Options.RequestTimeout = time.Duration(requestTimeout.Int64)
 	t.Options.SessionIdleTimeout = time.Duration(sessionIdleTimeout.Int64)
 	t.Options.PathRewrite = rpservice.PathRewriteMode(pathRewrite.String)
+	t.Options.BackendPath = backendPath.String // [custom] backend path
 	t.Options.DirectUpstream = directUpstream.Bool
 	t.Options.CaptureMaxRequestBytes = captureMaxRequestBytes.Int64
 	t.Options.CaptureMaxResponseBytes = captureMaxResponseBytes.Int64
