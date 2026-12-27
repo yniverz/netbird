@@ -5432,6 +5432,9 @@ type ServiceTargetTargetType string
 
 // ServiceTargetOptions defines model for ServiceTargetOptions.
 type ServiceTargetOptions struct {
+	// BackendPath Path on the backend that requests are placed under, e.g. "/app" forwards /page as /app/page. Joined after the matched prefix was handled according to path_rewrite. HTTP services only.
+	BackendPath *string `json:"backend_path,omitempty"`
+
 	// CustomHeaders Extra headers sent to the backend. Hop-by-hop and proxy-managed headers (Host, Connection, Transfer-Encoding, etc.) are rejected.
 	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
 

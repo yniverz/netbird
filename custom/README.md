@@ -31,6 +31,10 @@ Changes relative to the upstream release tag (first modified 2026-11-27):
 | `management/server/idp/custom_extra_clients.go`, `idp/dex/custom_extra_clients.go` | Extra OIDC clients of the embedded IdP from `NB_IDP_EXTRA_CLIENTS_FILE` (other apps sign in with NetBird accounts), removal of clients dropped from that file – see "Extra OIDC clients" (new files) |
 | `management/server/idp/embedded.go`, `management/cmd/admin/admin.go`, `idp/dex/provider.go` | Hook lines marked `[custom] extra OIDC clients` (5 + 1 + 2; `grep -rn "\[custom\] extra OIDC" --include=*.go . | grep -v _test | grep -v custom_extra_clients.go` = 8 hits) |
 | `…/custom_extra_clients_test.go` (both packages) | Tests (new files) |
+| `management/internals/modules/reverseproxy/service/custom_backend_path.go` | Reverse proxy targets: option `backend_path`, see "Backend path" (new file) |
+| `…/reverseproxy/service/service.go`, `management/server/store/sql_store_service_target.go` | Hook lines marked `[custom] backend path` (7 + 4) |
+| `shared/management/http/api/openapi.yml`, `types.gen.go` | Field `backend_path` in `ServiceTargetOptions`; types regenerated |
+| `…/custom_backend_path_test.go` (service + store) | Tests (new files; one line each for input and check in `sql_store_service_test.go`) |
 | `custom/` | Build file for the server image, local page preview, this document (new files) |
 | `.github/workflows/custom-server-image.yml` | Image build (new file) |
 
@@ -145,6 +149,23 @@ a client of their own from a JSON file named by `NB_IDP_EXTRA_CLIENTS_FILE` on t
   file can be confidential.
 - Who may sign in is up to the application (e.g. PVE realm with `autocreate 0` and users created
   by hand): every NetBird account can authenticate against an extra client.
+
+## Backend path
+
+An HTTP target can name a path on the backend: `options.backend_path: "/app"` forwards public `/page`
+as `/app/page`. The matched prefix is handled first (stripped, or kept with `path_rewrite: preserve`).
+The upstream proxy already joins the target URL's path with the request path, upstream's management
+only always sends `/` (upstream issue #6050). So **the proxy stays the unmodified upstream image**.
+
+- Stored without a trailing slash; `/` or empty = off = upstream behaviour. Refused: `..`, `.` and empty
+  segments, `? # % ; \`, spaces, and use on TCP/UDP/TLS services.
+- **It is not an access boundary**: the proxy passes `/../other` on as sent. The backend must keep
+  sites apart itself.
+- Redirects and cookies are not rewritten: an application that puts its own folder into `Location`
+  shows it to the visitor. Relative redirects are fine.
+- New column `targets.backend_path`, added at the first start. Upstream images ignore it (and send `/`).
+- Rebase check: `grep -rn "\[custom\] backend path" --include=*.go management | grep -v _test | grep -v custom_backend_path.go`
+  must show 11 lines.
 
 ## License
 

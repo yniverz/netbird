@@ -67,7 +67,8 @@ type TargetOptions struct {
 	// the target via the proxy host's network stack. Useful for upstreams
 	// reachable without WireGuard (public APIs, LAN services, localhost
 	// sidecars). Default false.
-	DirectUpstream bool `json:"direct_upstream,omitempty"`
+	DirectUpstream bool   `json:"direct_upstream,omitempty"`
+	BackendPath    string `json:"backend_path,omitempty"` // [custom] backend path
 	// Middlewares carries per-target agent-network middleware configs. Empty
 	// for private and operator-defined services; populated only by the
 	// agent-network synthesizer.
@@ -455,7 +456,7 @@ func (s *Service) buildPathMappings() []*proto.PathMapping {
 		targetURL := url.URL{
 			Scheme: target.Protocol,
 			Host:   bracketIPv6Host(hostNoBrackets),
-			Path:   "/",
+			Path:   backendURLPath(target.Options), // [custom] backend path
 		}
 		if target.Port > 0 && !isDefaultPort(target.Protocol, target.Port) {
 			targetURL.Host = net.JoinHostPort(hostNoBrackets, strconv.FormatUint(uint64(target.Port), 10))
@@ -527,7 +528,8 @@ func pathRewriteToProto(mode PathRewriteMode) proto.PathRewriteMode {
 
 func targetOptionsToAPI(opts TargetOptions) *api.ServiceTargetOptions {
 	if !opts.SkipTLSVerify && opts.RequestTimeout == 0 && opts.SessionIdleTimeout == 0 &&
-		opts.PathRewrite == "" && len(opts.CustomHeaders) == 0 && !opts.DirectUpstream {
+		opts.PathRewrite == "" && len(opts.CustomHeaders) == 0 && !opts.DirectUpstream &&
+		opts.BackendPath == "" { // [custom] backend path
 		return nil
 	}
 	apiOpts := &api.ServiceTargetOptions{}
@@ -551,6 +553,9 @@ func targetOptionsToAPI(opts TargetOptions) *api.ServiceTargetOptions {
 	}
 	if opts.DirectUpstream {
 		apiOpts.DirectUpstream = &opts.DirectUpstream
+	}
+	if opts.BackendPath != "" { // [custom] backend path
+		apiOpts.BackendPath = &opts.BackendPath
 	}
 	return apiOpts
 }
@@ -670,6 +675,9 @@ func targetOptionsFromAPI(idx int, o *api.ServiceTargetOptions) (TargetOptions, 
 	}
 	if o.DirectUpstream != nil {
 		opts.DirectUpstream = *o.DirectUpstream
+	}
+	if o.BackendPath != nil { // [custom] backend path
+		opts.BackendPath = *o.BackendPath
 	}
 	return opts, nil
 }
@@ -1157,6 +1165,9 @@ func (s *Service) validateL4Target(target *Target) error {
 	if target.Options.PathRewrite != "" {
 		return errors.New("path_rewrite is not supported for L4 services")
 	}
+	if err := validateNoBackendPath(target.Options); err != nil { // [custom] backend path
+		return err
+	}
 	if len(target.Options.CustomHeaders) > 0 {
 		return errors.New("custom_headers is not supported for L4 services")
 	}
@@ -1228,6 +1239,9 @@ var reservedHeaders = map[string]struct{}{
 }
 
 func validateTargetOptions(idx int, opts *TargetOptions) error {
+	if err := validateBackendPath(idx, opts); err != nil { // [custom] backend path
+		return err
+	}
 	if opts.PathRewrite != "" && opts.PathRewrite != PathRewritePreserve {
 		return fmt.Errorf("target %d: unknown path_rewrite mode %q", idx, opts.PathRewrite)
 	}
